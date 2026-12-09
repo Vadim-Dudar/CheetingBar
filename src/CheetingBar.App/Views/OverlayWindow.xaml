@@ -1,0 +1,691 @@
+<Window x:Class="CheetingBar.App.Views.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="CheetingBar"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        MinWidth="440"
+        MinHeight="240"
+        MaxWidth="1100"
+        MaxHeight="920"
+        Opacity="{Binding OverlayOpacity}"
+        Closing="Window_Closing">
+
+    <Border x:Name="RootBorder"
+            CornerRadius="12"
+            Background="{StaticResource BgGlassBrush}"
+            BorderThickness="1"
+            SnapsToDevicePixels="True">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="BorderBrush" Value="{StaticResource BorderGlassBrush}" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsClickThrough}" Value="True">
+                        <Setter Property="BorderBrush" Value="{StaticResource BorderClickThroughBrush}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="34" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Row 0: Compact Draggable Top Control Bar -->
+            <Border Grid.Row="0"
+                    Background="{StaticResource BgHeaderBrush}"
+                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                    BorderThickness="0,0,0,1"
+                    CornerRadius="11,11,0,0"
+                    Padding="10,0,6,0"
+                    MouseLeftButtonDown="TopBar_MouseLeftButtonDown">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left: Status dot + Bridge status + Audio/GPU indicator -->
+                    <Grid Grid.Column="0"
+                          VerticalAlignment="Center"
+                          Margin="0,0,6,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Ellipse Grid.Column="0"
+                                 Width="8"
+                                 Height="8"
+                                 Margin="0,0,6,0"
+                                 VerticalAlignment="Center"
+                                 Fill="{Binding BridgeStatusBrush}">
+                            <Ellipse.Effect>
+                                <DropShadowEffect Color="{Binding BridgeStatusColor}"
+                                                  BlurRadius="8"
+                                                  ShadowDepth="0"
+                                                  Opacity="0.9" />
+                            </Ellipse.Effect>
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsStreaming}" Value="True">
+                                            <DataTrigger.EnterActions>
+                                                <BeginStoryboard x:Name="StreamingPulseStoryboard">
+                                                    <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                                        <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                                         From="1.0"
+                                                                         To="0.28"
+                                                                         Duration="0:0:0.6" />
+                                                    </Storyboard>
+                                                </BeginStoryboard>
+                                            </DataTrigger.EnterActions>
+                                            <DataTrigger.ExitActions>
+                                                <StopStoryboard BeginStoryboardName="StreamingPulseStoryboard" />
+                                            </DataTrigger.ExitActions>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding BridgeStatusText}"
+                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                   FontSize="11"
+                                   FontWeight="Medium"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding BridgeStatusText}" />
+
+                        <TextBlock Grid.Column="2"
+                                   Text="·"
+                                   Foreground="#64748B"
+                                   FontSize="11"
+                                   Margin="4,0"
+                                   VerticalAlignment="Center" />
+
+                        <TextBlock Grid.Column="3"
+                                   Text="{Binding AudioStatusText}"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   FontSize="10.5"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="96"
+                                   ToolTip="{Binding AudioStatusText}" />
+                    </Grid>
+
+                    <!-- Center: Provider Switch + 3 Mode Pills -->
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="0,0,6,0">
+                        <Button Content="{Binding ProviderBadgeLabel}"
+                                Command="{Binding ToggleProviderCommand}"
+                                ToolTip="{Binding ProviderTooltip}"
+                                Cursor="Hand"
+                                Focusable="False"
+                                FontSize="10.5"
+                                FontWeight="SemiBold"
+                                Margin="0,0,5,0">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Foreground" Value="#C7D2FE" />
+                                    <Setter Property="Background" Value="#2A6366F1" />
+                                    <Setter Property="BorderBrush" Value="#88818CF8" />
+                                    <Setter Property="BorderThickness" Value="1" />
+                                    <Setter Property="Padding" Value="7,2" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="ProviderBorder"
+                                                        Background="{TemplateBinding Background}"
+                                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                                        CornerRadius="8"
+                                                        Padding="{TemplateBinding Padding}">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ProviderBorder" Property="Opacity" Value="0.92" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsEnabled" Value="False">
+                                                        <Setter Property="Opacity" Value="0.55" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsGroqProvider}" Value="True">
+                                            <Setter Property="Foreground" Value="#FDE68A" />
+                                            <Setter Property="Background" Value="#2AF59E0B" />
+                                            <Setter Property="BorderBrush" Value="#88FBBF24" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsOpenRouterProvider}" Value="True">
+                                            <Setter Property="Foreground" Value="#A7F3D0" />
+                                            <Setter Property="Background" Value="#2A10B981" />
+                                            <Setter Property="BorderBrush" Value="#8834D399" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Border Background="#26000000"
+                                CornerRadius="10"
+                                Padding="2"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton Content="Коротко"
+                                             GroupName="AnswerModes"
+                                             Style="{StaticResource ModePillRadioStyle}"
+                                             IsChecked="{Binding IsShortMode, Mode=OneWay}"
+                                             Command="{Binding SetModeCommand}"
+                                             CommandParameter="Short"
+                                             ToolTip="Жива розмовна відповідь на 2 міні-абзаци без списків" />
+                                <RadioButton Content="Детально"
+                                             GroupName="AnswerModes"
+                                             Style="{StaticResource ModePillRadioStyle}"
+                                             IsChecked="{Binding IsDetailedMode, Mode=OneWay}"
+                                             Command="{Binding SetModeCommand}"
+                                             CommandParameter="Detailed"
+                                             ToolTip="Розгорнута жива відповідь на 3–4 міні-абзаци з прикладом" />
+                                <RadioButton Content="Код"
+                                             GroupName="AnswerModes"
+                                             Style="{StaticResource ModePillRadioStyle}"
+                                             IsChecked="{Binding IsCodeMode, Mode=OneWay}"
+                                             Command="{Binding SetModeCommand}"
+                                             CommandParameter="Code"
+                                             ToolTip="Коротка жива фраза + чистий код" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Right: Action Buttons -->
+                    <StackPanel Grid.Column="2"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <Button Content="{Binding AskButtonLabel}"
+                                Style="{StaticResource AskActionButtonStyle}"
+                                Command="{Binding AskNowCommand}"
+                                ToolTip="{Binding AskButtonTooltip}"
+                                Margin="0,0,4,0" />
+
+                        <Button Content="{Binding PauseGlyph}"
+                                Command="{Binding TogglePauseCommand}"
+                                ToolTip="{Binding PauseTooltip}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource TopBarIconButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                                            <Setter Property="Foreground" Value="#FBBF24" />
+                                            <Setter Property="Background" Value="#28F59E0B" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Button Content="{Binding MicGlyph}"
+                                Command="{Binding ToggleMicCommand}"
+                                ToolTip="{Binding MicTooltip}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource TopBarIconButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMicEnabled}" Value="False">
+                                            <Setter Property="Foreground" Value="#94A3B8" />
+                                            <Setter Property="Background" Value="#26EF4444" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Button Content="{Binding ClickThroughGlyph}"
+                                Command="{Binding ToggleClickThroughCommand}"
+                                ToolTip="{Binding ClickThroughTooltip}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource TopBarIconButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsClickThrough}" Value="True">
+                                            <Setter Property="Foreground" Value="#38BDF8" />
+                                            <Setter Property="Background" Value="#2A06B6D4" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Button Content="📝"
+                                Command="{Binding TogglePrepPanelCommand}"
+                                ToolTip="{Binding PrepButtonTooltip}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource TopBarIconButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasPrepContext}" Value="True">
+                                            <Setter Property="Foreground" Value="#6EE7B7" />
+                                            <Setter Property="Background" Value="#2610B981" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsPrepPanelOpen}" Value="True">
+                                            <Setter Property="Foreground" Value="#F8FAFC" />
+                                            <Setter Property="Background" Value="#4038BDF8" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Button Content="🗑"
+                                Style="{StaticResource TopBarIconButtonStyle}"
+                                Command="{Binding NewChatCommand}"
+                                ToolTip="Новий чат — очистити контекст" />
+
+                        <Button Content="⚙"
+                                Style="{StaticResource TopBarIconButtonStyle}"
+                                Command="{Binding OpenSettingsCommand}"
+                                ToolTip="Налаштування" />
+
+                        <Button Content="✕"
+                                Style="{StaticResource TopBarIconButtonStyle}"
+                                Command="{Binding HideOverlayCommand}"
+                                ToolTip="Сховати в трей" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Row 1: Collapsible Error / Warning Banner -->
+            <Border Grid.Row="1"
+                    Background="#36EF4444"
+                    BorderBrush="#EF4444"
+                    BorderThickness="3,0,0,1"
+                    Padding="10,5,6,5"
+                    Visibility="{Binding HasErrorBanner, Converter={StaticResource BoolToVis}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding ErrorBannerText}"
+                               Foreground="#FECACA"
+                               FontSize="11.5"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+
+                    <Button Grid.Column="1"
+                            Content="✕"
+                            Style="{StaticResource TopBarIconButtonStyle}"
+                            Width="20"
+                            Height="20"
+                            FontSize="10"
+                            Foreground="#FCA5A5"
+                            Command="{Binding DismissErrorCommand}"
+                            ToolTip="Закрити повідомлення" />
+                </Grid>
+            </Border>
+
+            <!-- Row 2: Main Teleprompter Markdown Body + Inline Exam Prep Drawer -->
+            <Grid Grid.Row="2">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsPrepPanelOpen}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+
+                    <FlowDocumentScrollViewer x:Name="TeleprompterViewer"
+                                              Grid.Row="0"
+                                              Background="Transparent"
+                                              BorderThickness="0"
+                                              IsToolBarVisible="False"
+                                              IsSelectionEnabled="True"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              VerticalScrollBarVisibility="Auto"
+                                              Focusable="False"
+                                              Loaded="TeleprompterViewer_Loaded" />
+
+                    <!-- Subtle Welcome-Only Author Credit (auto-hides on first answer or New Chat) -->
+                    <Border Grid.Row="1"
+                            Padding="12,2,12,5"
+                            Visibility="{Binding ShowWelcomeAttributionBar, Converter={StaticResource BoolToVis}}">
+                        <Button Command="{Binding OpenAuthorGitHubCommand}"
+                                HorizontalAlignment="Right"
+                                Cursor="Hand"
+                                Focusable="False"
+                                ToolTip="Відкрити GitHub автора — https://github.com/Vadim-Dudar">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Foreground" Value="#8094A3B8" />
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Setter Property="BorderThickness" Value="0" />
+                                    <Setter Property="FontSize" Value="10.5" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="BadgeBg"
+                                                        Background="{TemplateBinding Background}"
+                                                        CornerRadius="6"
+                                                        Padding="6,2">
+                                                    <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="Foreground" Value="#38BDF8" />
+                                                        <Setter TargetName="BadgeBg" Property="Background" Value="#1C38BDF8" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </Button.Style>
+                            <TextBlock Text="by Vadim Dudar · github.com/Vadim-Dudar ↗" />
+                        </Button>
+                    </Border>
+                </Grid>
+
+                <!-- Inline Exam Preparation Panel -->
+                <Border x:Name="PrepPanel"
+                        Background="#120F172A"
+                        Padding="12,8,12,8"
+                        Visibility="{Binding IsPrepPanelOpen, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Prep Header -->
+                        <Grid Grid.Row="0" Margin="0,0,0,7">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="📝 Підготовка до здачі"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource AccentCyanBrush}" />
+                                <TextBlock Text="Встав сюди усе корисне перед початком — AI врахує це в усіх відповідях."
+                                           FontSize="10.5"
+                                           Foreground="{StaticResource TextMutedBrush}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="📂 З файлу"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="8,3"
+                                        FontSize="11"
+                                        Margin="0,0,5,0"
+                                        ToolTip="Додати текст із .txt / .md / файлу коду в опис"
+                                        Click="ImportPrepFileButton_Click" />
+                                <Button Content="Очистити"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="8,3"
+                                        FontSize="11"
+                                        Command="{Binding ClearPrepDraftCommand}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Prep Fields -->
+                        <ScrollViewer Grid.Row="1"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Padding="0,0,4,0">
+                            <StackPanel>
+                                <!-- Field 1: Topic / Work description -->
+                                <TextBlock Text="Що здаю / опис теми, лаби або проєкту"
+                                           FontSize="11"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           Margin="0,0,0,3" />
+                                <Grid Margin="0,0,0,8">
+                                    <TextBox x:Name="PrepTopicBox"
+                                             Style="{StaticResource DarkTextBoxStyle}"
+                                             Text="{Binding PrepSessionContextDraft, UpdateSourceTrigger=PropertyChanged}"
+                                             AcceptsReturn="True"
+                                             TextWrapping="Wrap"
+                                             VerticalScrollBarVisibility="Auto"
+                                             VerticalContentAlignment="Top"
+                                             FontSize="11.5"
+                                             MinHeight="62"
+                                             MaxHeight="150"
+                                             Padding="8,6" />
+                                    <TextBlock Text="Наприклад: Захист лаби №4 з БД (PostgreSQL), нормалізація до 3НФ, індекси, ключові деталі мого коду..."
+                                               FontSize="11"
+                                               Foreground="#64748B"
+                                               Margin="10,7,10,6"
+                                               TextWrapping="Wrap"
+                                               IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=PrepTopicBox}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+
+                                <!-- Field 2: Expected questions & useful facts -->
+                                <TextBlock Text="Про що можуть питати / корисні факти й шпаргалка"
+                                           FontSize="11"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           Margin="0,0,0,3" />
+                                <Grid Margin="0,0,0,8">
+                                    <TextBox x:Name="PrepQuestionsBox"
+                                             Style="{StaticResource DarkTextBoxStyle}"
+                                             Text="{Binding PrepExpectedQuestionsDraft, UpdateSourceTrigger=PropertyChanged}"
+                                             AcceptsReturn="True"
+                                             TextWrapping="Wrap"
+                                             VerticalScrollBarVisibility="Auto"
+                                             VerticalContentAlignment="Top"
+                                             FontSize="11.5"
+                                             MinHeight="54"
+                                             MaxHeight="135"
+                                             Padding="8,6" />
+                                    <TextBlock Text="Можливі каверзні питання, терміни, формули, складність алгоритмів, чому обрали саме таке рішення..."
+                                               FontSize="11"
+                                               Foreground="#64748B"
+                                               Margin="10,7,10,6"
+                                               TextWrapping="Wrap"
+                                               IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=PrepQuestionsBox}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+
+                                <!-- Field 3: Teacher preferences & answer style -->
+                                <TextBlock Text="Як викладач хоче чути відповідь (стиль та акценти)"
+                                           FontSize="11"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           Margin="0,0,0,3" />
+                                <Grid Margin="0,0,0,4">
+                                    <TextBox x:Name="PrepStyleBox"
+                                             Style="{StaticResource DarkTextBoxStyle}"
+                                             Text="{Binding PrepTeacherPreferencesDraft, UpdateSourceTrigger=PropertyChanged}"
+                                             AcceptsReturn="True"
+                                             TextWrapping="Wrap"
+                                             VerticalScrollBarVisibility="Auto"
+                                             VerticalContentAlignment="Top"
+                                             FontSize="11.5"
+                                             MinHeight="48"
+                                             MaxHeight="115"
+                                             Padding="8,6" />
+                                    <TextBlock Text="Наприклад: коротко без води, спиратись на практику, називати точні англійські терміни, приділяти увагу edge-кейсам..."
+                                               FontSize="11"
+                                               Foreground="#64748B"
+                                               Margin="10,7,10,6"
+                                               TextWrapping="Wrap"
+                                               IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=PrepStyleBox}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- Prep Footer Actions -->
+                        <Grid Grid.Row="2" Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock Text="Оновлення автоматично застосовується до наступного запиту."
+                                       FontSize="10.5"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,0,8,0" />
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button Content="Скасувати"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="10,4"
+                                        FontSize="11.5"
+                                        Margin="0,0,6,0"
+                                        Command="{Binding CancelPrepCommand}" />
+                                <Button Content="✓ Зберегти"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Padding="12,4"
+                                        FontSize="11.5"
+                                        Command="{Binding SavePrepCommand}" />
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- Row 3: Bottom Compact Live Transcript Ticker -->
+            <Border Grid.Row="3"
+                    Background="{StaticResource BgFooterBrush}"
+                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                    BorderThickness="0,1,0,0"
+                    CornerRadius="0,0,11,11"
+                    Padding="10,6,20,7">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="{Binding PreviousTranscriptLine}"
+                                   Foreground="{Binding PreviousTranscriptBrush}"
+                                   Opacity="0.72"
+                                   FontSize="11"
+                                   Margin="0,0,0,2"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding PreviousTranscriptLine}"
+                                   Visibility="{Binding HasPreviousTranscript, Converter={StaticResource BoolToVis}}" />
+
+                        <TextBlock Text="{Binding LatestTranscriptLine}"
+                                   Foreground="{Binding LatestTranscriptBrush}"
+                                   FontSize="12"
+                                   FontWeight="Medium"
+                                   LineHeight="17"
+                                   MaxHeight="36"
+                                   TextWrapping="Wrap"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding LatestTranscriptLine}" />
+                    </StackPanel>
+
+                    <Border Grid.Column="1"
+                            VerticalAlignment="Top"
+                            Margin="8,1,0,0"
+                            Padding="5,1"
+                            CornerRadius="5"
+                            Background="#2438BDF8"
+                            BorderBrush="#5538BDF8"
+                            BorderThickness="1"
+                            ToolTip="{Binding SttLanguageTooltip}">
+                        <TextBlock Text="{Binding SttLanguageBadge}"
+                                   Foreground="#BAE6FD"
+                                   FontSize="9.5"
+                                   FontWeight="SemiBold" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Custom Bottom-Right Resize Grip (hidden during Click-Through) -->
+            <Thumb x:Name="ResizeThumb"
+                   Grid.Row="3"
+                   Width="14"
+                   Height="14"
+                   HorizontalAlignment="Right"
+                   VerticalAlignment="Bottom"
+                   Margin="0,0,3,3"
+                   Cursor="SizeNWSE"
+                   DragDelta="ResizeThumb_DragDelta">
+                <Thumb.Style>
+                    <Style TargetType="Thumb">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Thumb">
+                                    <Canvas Background="Transparent" Width="14" Height="14">
+                                        <Line X1="4" Y1="12" X2="12" Y2="4" Stroke="#5594A3B8" StrokeThickness="1.2" />
+                                        <Line X1="8" Y1="12" X2="12" Y2="8" Stroke="#7794A3B8" StrokeThickness="1.2" />
+                                    </Canvas>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsClickThrough}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Thumb.Style>
+            </Thumb>
+        </Grid>
+    </Border>
+</Window>

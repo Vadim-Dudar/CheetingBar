@@ -1,0 +1,865 @@
+<Window x:Class="CheetingBar.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Налаштування CheetingBar"
+        Width="690"
+        Height="760"
+        MinWidth="580"
+        MinHeight="540"
+        Background="#0D121D"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="False">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0"
+                Background="#141B2B"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="20,14">
+            <StackPanel>
+                <TextBlock Text="Налаштування CheetingBar · Pure Cloud API (v1.0.0)"
+                           FontSize="17"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="API-ключі шифруються через Windows DPAPI. Вікно приховане від запису та демонстрації екрана."
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           Margin="0,3,0,0" />
+            </StackPanel>
+        </Border>
+
+        <!-- Main Scrollable Body -->
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Padding="18,14,18,14">
+            <StackPanel>
+
+                <!-- 1. Unified API Keys Section (Groq + OpenRouter) -->
+                <Border Background="{StaticResource BgCardBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="16,14"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="API-ключі (Groq та OpenRouter)"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentCyanBrush}"
+                                   Margin="0,0,0,10" />
+
+                        <!-- Groq API Key -->
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Groq API Key"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                            <Grid Grid.Column="1">
+                                <PasswordBox x:Name="GroqKeyPasswordBox"
+                                             Style="{StaticResource DarkPasswordBoxStyle}"
+                                             PasswordChanged="GroqKeyPasswordBox_PasswordChanged" />
+                                <TextBox x:Name="GroqKeyPlainBox"
+                                         Style="{StaticResource DarkTextBoxStyle}"
+                                         Visibility="Collapsed"
+                                         FontFamily="Consolas"
+                                         TextChanged="GroqKeyPlainBox_TextChanged" />
+                            </Grid>
+                            <Button x:Name="ToggleGroqKeyVisButton"
+                                    Grid.Column="2"
+                                    Content="👁"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="9,4"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Показати / сховати ключ Groq"
+                                    Click="ToggleGroqKeyVisButton_Click" />
+                            <Button x:Name="TestGroqButton"
+                                    Grid.Column="3"
+                                    Content="Перевірити"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="10,4"
+                                    FontSize="11.5"
+                                    Margin="6,0,0,0"
+                                    Click="TestGroqButton_Click" />
+                        </Grid>
+
+                        <TextBlock Text="Безкоштовний ключ для швидкого Groq LLM + Whisper Large: console.groq.com/keys (gsk_...)"
+                                   FontSize="11"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   Margin="150,0,0,8" />
+
+                        <Border x:Name="GroqStatusBorder"
+                                Background="#0D121D"
+                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="10,7"
+                                Margin="0,0,0,10"
+                                Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="GroqStatusSummaryText"
+                                           FontSize="12"
+                                           FontWeight="SemiBold" />
+                                <TextBlock x:Name="GroqStatusDetailsText"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- OpenRouter API Key -->
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="OpenRouter API Key"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                            <Grid Grid.Column="1">
+                                <PasswordBox x:Name="OpenRouterKeyPasswordBox"
+                                             Style="{StaticResource DarkPasswordBoxStyle}"
+                                             PasswordChanged="OpenRouterKeyPasswordBox_PasswordChanged" />
+                                <TextBox x:Name="OpenRouterKeyPlainBox"
+                                         Style="{StaticResource DarkTextBoxStyle}"
+                                         Visibility="Collapsed"
+                                         FontFamily="Consolas"
+                                         TextChanged="OpenRouterKeyPlainBox_TextChanged" />
+                            </Grid>
+                            <Button x:Name="ToggleOpenRouterKeyVisButton"
+                                    Grid.Column="2"
+                                    Content="👁"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="9,4"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Показати / сховати ключ OpenRouter"
+                                    Click="ToggleOpenRouterKeyVisButton_Click" />
+                            <Button x:Name="TestOpenRouterButton"
+                                    Grid.Column="3"
+                                    Content="Перевірити"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="10,4"
+                                    FontSize="11.5"
+                                    Margin="6,0,0,0"
+                                    Click="TestOpenRouterButton_Click" />
+                        </Grid>
+
+                        <TextBlock Text="Безкоштовний ключ для каталогу OpenRouter (LLM + Audio): openrouter.ai/keys (sk-or-v1-...)"
+                                   FontSize="11"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   Margin="150,0,0,4" />
+
+                        <Border x:Name="OpenRouterStatusBorder"
+                                Background="#0D121D"
+                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="10,7"
+                                Margin="0,4,0,0"
+                                Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="OpenRouterStatusSummaryText"
+                                           FontSize="12"
+                                           FontWeight="SemiBold" />
+                                <TextBlock x:Name="OpenRouterStatusDetailsText"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- 2. AI Answer Model Section (Groq / OpenRouter) -->
+                <Border Background="{StaticResource BgCardBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="16,14"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="AI-відповіді (Groq LPU / OpenRouter)"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentCyanBrush}"
+                                   Margin="0,0,0,10" />
+
+                        <!-- Active LLM Provider -->
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Активний провайдер"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                            <ComboBox x:Name="ProviderCombo"
+                                      Grid.Column="1"
+                                      Style="{StaticResource DarkComboBoxStyle}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="Provider"
+                                      SelectionChanged="ProviderCombo_SelectionChanged" />
+                        </Grid>
+
+                        <!-- Groq LLM Sub-Panel -->
+                        <StackPanel x:Name="GroqLlmPanel">
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="155" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Модель Groq (каталог)"
+                                           VerticalAlignment="Center"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                                <ComboBox x:Name="GroqLlmModelCombo"
+                                          Grid.Column="1"
+                                          Style="{StaticResource DarkComboBoxStyle}"
+                                          DisplayMemberPath="DisplayLabel"
+                                          SelectionChanged="GroqLlmModelCombo_SelectionChanged" />
+                                <Button x:Name="RefreshGroqModelsButton"
+                                        Grid.Column="2"
+                                        Content="↻ Оновити"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="10,4"
+                                        FontSize="11.5"
+                                        Margin="8,0,0,0"
+                                        Click="RefreshGroqModelsButton_Click" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="155" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="ID моделі Groq"
+                                           VerticalAlignment="Center"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                                <TextBox x:Name="GroqLlmModelIdBox"
+                                         Grid.Column="1"
+                                         Style="{StaticResource DarkTextBoxStyle}"
+                                         FontFamily="Consolas" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="155" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Reasoning Effort"
+                                           VerticalAlignment="Center"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                                <ComboBox x:Name="GroqReasoningCombo"
+                                          Grid.Column="1"
+                                          Style="{StaticResource DarkComboBoxStyle}"
+                                          DisplayMemberPath="Label"
+                                          SelectedValuePath="Level" />
+                            </Grid>
+
+                            <TextBlock Text="⚡ Groq LPU запускає відповідь за ~0.2с. Для llama-3.3-70b / llama-3.1-8b-instant reasoning автоматично пропускається; для qwen3 / gpt-oss застосовується обраний рівень."
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="155,2,0,0" />
+                        </StackPanel>
+
+                        <!-- OpenRouter LLM Sub-Panel -->
+                        <StackPanel x:Name="OpenRouterLlmPanel" Visibility="Collapsed">
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox x:Name="FreeModelsOnlyCheckBox"
+                                          Content="Тільки безкоштовні (:free)"
+                                          Style="{StaticResource DarkCheckBoxStyle}"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,12,0"
+                                          Checked="ModelFilter_Changed"
+                                          Unchecked="ModelFilter_Changed" />
+                                <TextBox x:Name="LlmSearchBox"
+                                         Grid.Column="1"
+                                         Style="{StaticResource DarkTextBoxStyle}"
+                                         ToolTip="Пошук моделі за назвою або ID (напр. llama, gemini, deepseek, qwen)"
+                                         TextChanged="LlmSearchBox_TextChanged" />
+                                <Button x:Name="RefreshModelsButton"
+                                        Grid.Column="2"
+                                        Content="↻ Оновити"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="10,4"
+                                        FontSize="11.5"
+                                        Margin="8,0,0,0"
+                                        Click="RefreshModelsButton_Click" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="155" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Каталог OpenRouter"
+                                           VerticalAlignment="Center"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                                <ComboBox x:Name="OpenRouterLlmModelCombo"
+                                          Grid.Column="1"
+                                          Style="{StaticResource DarkComboBoxStyle}"
+                                          DisplayMemberPath="DisplayLabel"
+                                          SelectionChanged="OpenRouterLlmModelCombo_SelectionChanged" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="155" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="ID моделі OpenRouter"
+                                           VerticalAlignment="Center"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                                <TextBox x:Name="OpenRouterLlmModelIdBox"
+                                         Grid.Column="1"
+                                         Style="{StaticResource DarkTextBoxStyle}"
+                                         FontFamily="Consolas"
+                                         TextChanged="OpenRouterLlmModelIdBox_TextChanged" />
+                            </Grid>
+
+                            <TextBlock x:Name="OpenRouterLlmMetaText"
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="155,0,0,10" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="155" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Reasoning Effort"
+                                           VerticalAlignment="Center"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                                <ComboBox x:Name="OpenRouterReasoningCombo"
+                                          Grid.Column="1"
+                                          Style="{StaticResource DarkComboBoxStyle}"
+                                          DisplayMemberPath="Label"
+                                          SelectedValuePath="Level" />
+                            </Grid>
+
+                            <TextBlock Text="OpenRouter використовує маршрутизацію за мінімальною затримкою (sort: latency) та приховує сирі міркування (exclude: true)."
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="155,4,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 3. Cloud Speech-to-Text Section -->
+                <Border Background="{StaticResource BgCardBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="16,14"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Розпізнавання мовлення (Cloud STT)"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentCyanBrush}"
+                                   Margin="0,0,0,10" />
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Провайдер STT"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                            <ComboBox x:Name="SttProviderCombo"
+                                      Grid.Column="1"
+                                      Style="{StaticResource DarkComboBoxStyle}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="Provider"
+                                      SelectionChanged="SttProviderCombo_SelectionChanged" />
+                        </Grid>
+
+                        <!-- Groq STT Sub-Panel -->
+                        <Grid x:Name="GroqSttPanel" Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Модель Groq Whisper"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                            <ComboBox x:Name="GroqSttModelCombo"
+                                      Grid.Column="1"
+                                      Style="{StaticResource DarkComboBoxStyle}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="ModelId" />
+                        </Grid>
+
+                        <!-- OpenRouter STT Sub-Panel -->
+                        <StackPanel x:Name="OpenRouterSttPanel" Visibility="Collapsed" Margin="0,0,0,10">
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="155" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Аудіо-модель OpenRouter"
+                                           VerticalAlignment="Center"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                                <ComboBox x:Name="OpenRouterSttModelCombo"
+                                          Grid.Column="1"
+                                          Style="{StaticResource DarkComboBoxStyle}"
+                                          DisplayMemberPath="DisplayLabel"
+                                          SelectionChanged="OpenRouterSttModelCombo_SelectionChanged" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="155" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="ID моделі STT"
+                                           VerticalAlignment="Center"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                                <TextBox x:Name="OpenRouterSttModelIdBox"
+                                         Grid.Column="1"
+                                         Style="{StaticResource DarkTextBoxStyle}"
+                                         FontFamily="Consolas" />
+                            </Grid>
+
+                            <CheckBox x:Name="OpenRouterSttDedicatedCheckBox"
+                                      Content="Dedicated endpoint /api/v1/audio/transcriptions (автоматично для Whisper / Transcribe моделей)"
+                                      Style="{StaticResource DarkCheckBoxStyle}"
+                                      Margin="155,2,0,0" />
+                        </StackPanel>
+
+                        <!-- STT Language -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Мова розпізнавання"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                            <ComboBox x:Name="SttLanguageCombo"
+                                      Grid.Column="1"
+                                      Style="{StaticResource DarkComboBoxStyle}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="Code" />
+                        </Grid>
+
+                        <TextBlock Text="Розпізнаються лише українська та англійська (разом з англійськими словами й абревіатурами). Інші мови та шумові галюцинації автоматично відкидаються."
+                                   FontSize="11"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   TextWrapping="Wrap"
+                                   Margin="155,5,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 4. Audio Section -->
+                <Border Background="{StaticResource BgCardBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="16,14"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Аудіопристрої (WASAPI + вбудований VAD)"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentCyanBrush}"
+                                   Margin="0,0,0,10" />
+
+                        <CheckBox x:Name="CaptureSystemCheckBox"
+                                  Content="Захоплювати звук комп'ютера — [Викладач] (WASAPI Loopback)"
+                                  Style="{StaticResource DarkCheckBoxStyle}"
+                                  Margin="0,0,0,6" />
+                        <ComboBox x:Name="OutputDeviceCombo"
+                                  Style="{StaticResource DarkComboBoxStyle}"
+                                  DisplayMemberPath="DisplayName"
+                                  SelectedValuePath="Id"
+                                  Margin="0,0,0,12" />
+
+                        <CheckBox x:Name="CaptureMicCheckBox"
+                                  Content="Захоплювати мікрофон — [Я]"
+                                  Style="{StaticResource DarkCheckBoxStyle}"
+                                  Margin="0,0,0,6" />
+                        <ComboBox x:Name="InputDeviceCombo"
+                                  Style="{StaticResource DarkComboBoxStyle}"
+                                  DisplayMemberPath="DisplayName"
+                                  SelectedValuePath="Id"
+                                  Margin="0,0,0,10" />
+
+                        <CheckBox x:Name="SuppressMicDuringSystemAudioCheckBox"
+                                  Content="Анти-ехо: глушити мікрофон під час звуку з динаміків (рекомендовано без навушників)"
+                                  Style="{StaticResource DarkCheckBoxStyle}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 5. Exam Preparation / Session Context Section -->
+                <Border Background="{StaticResource BgCardBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="16,14"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Підготовка до здачі (тема, питання, стиль викладача)"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentCyanBrush}"
+                                   Margin="0,0,0,4" />
+                        <TextBlock Text="Додається до першого запиту сесії (Groq / OpenRouter). Також доступно прямо в суфлері по кнопці 📝."
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,10" />
+
+                        <TextBlock Text="Що здаю / опис предмету, лаби або проєкту"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="0,0,0,4" />
+                        <TextBox x:Name="SessionContextTextBox"
+                                 Style="{StaticResource DarkTextBoxStyle}"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Height="78"
+                                 VerticalContentAlignment="Top"
+                                 Padding="10,8"
+                                 Margin="0,0,0,10" />
+
+                        <TextBlock Text="Про що можуть питати / корисні факти й шпаргалка"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="0,0,0,4" />
+                        <TextBox x:Name="PrepExpectedQuestionsTextBox"
+                                 Style="{StaticResource DarkTextBoxStyle}"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Height="68"
+                                 VerticalContentAlignment="Top"
+                                 Padding="10,8"
+                                 Margin="0,0,0,10" />
+
+                        <TextBlock Text="Як викладач хоче чути відповідь (стиль та акценти)"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="0,0,0,4" />
+                        <TextBox x:Name="PrepTeacherPreferencesTextBox"
+                                 Style="{StaticResource DarkTextBoxStyle}"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Height="62"
+                                 VerticalContentAlignment="Top"
+                                 Padding="10,8" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 6. Teleprompter Appearance Section -->
+                <Border Background="{StaticResource BgCardBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="16,14"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Суфлер"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentCyanBrush}"
+                                   Margin="0,0,0,10" />
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="52" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Прозорість"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                            <Slider x:Name="OpacitySlider"
+                                    Grid.Column="1"
+                                    Minimum="40"
+                                    Maximum="100"
+                                    TickFrequency="1"
+                                    IsSnapToTickEnabled="True"
+                                    Style="{StaticResource DarkSliderStyle}"
+                                    ValueChanged="AppearanceSlider_ValueChanged" />
+                            <TextBlock x:Name="OpacityValueText"
+                                       Grid.Column="2"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       FontWeight="Medium" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="52" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Розмір шрифту"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                            <Slider x:Name="FontSizeSlider"
+                                    Grid.Column="1"
+                                    Minimum="12"
+                                    Maximum="24"
+                                    TickFrequency="1"
+                                    IsSnapToTickEnabled="True"
+                                    Style="{StaticResource DarkSliderStyle}"
+                                    ValueChanged="AppearanceSlider_ValueChanged" />
+                            <TextBlock x:Name="FontSizeValueText"
+                                       Grid.Column="2"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       FontWeight="Medium" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="52" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Ширина вікна"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                            <Slider x:Name="WidthPercentSlider"
+                                    Grid.Column="1"
+                                    Minimum="25"
+                                    Maximum="60"
+                                    TickFrequency="1"
+                                    IsSnapToTickEnabled="True"
+                                    Style="{StaticResource DarkSliderStyle}"
+                                    ValueChanged="AppearanceSlider_ValueChanged" />
+                            <TextBlock x:Name="WidthPercentValueText"
+                                       Grid.Column="2"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       FontWeight="Medium" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="155" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Режим за замовчуванням"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                            <ComboBox x:Name="DefaultModeCombo"
+                                      Grid.Column="1"
+                                      Style="{StaticResource DarkComboBoxStyle}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="Mode" />
+                        </Grid>
+
+                        <CheckBox x:Name="StartClickThroughCheckBox"
+                                  Content="Запускати в режимі Click-Through (кліки проходять наскрізь)"
+                                  Style="{StaticResource DarkCheckBoxStyle}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 7. Global Hotkeys Section -->
+                <Border Background="{StaticResource BgCardBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="16,14"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Гарячі клавіші (Numpad / комбінації)"
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource AccentCyanBrush}"
+                                       VerticalAlignment="Center" />
+                            <Button Content="Пресет Numpad"
+                                    Grid.Column="1"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="10,4"
+                                    FontSize="11.5"
+                                    Click="ApplyNumpadPresetButton_Click" />
+                        </Grid>
+                        <TextBlock Text="Підтримуються одиночні клавіші Numpad (NumPad0–9, NumPad., NumPad*, NumPad+, NumPad-, NumPad/) та комбінації (Alt+Q). Тримай NumLock увімкненим."
+                                   FontSize="11.5"
+                                   TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   Margin="0,0,0,10" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,8">
+                                <TextBlock Text="Відповісти (Ask)" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3" />
+                                <TextBox x:Name="HotkeyAskBox" Style="{StaticResource DarkTextBoxStyle}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,8">
+                                <TextBlock Text="Показати / Сховати (ToggleVisibility)" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3" />
+                                <TextBox x:Name="HotkeyVisibilityBox" Style="{StaticResource DarkTextBoxStyle}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,0,8">
+                                <TextBlock Text="Click-Through (ToggleClickThrough)" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3" />
+                                <TextBox x:Name="HotkeyClickThroughBox" Style="{StaticResource DarkTextBoxStyle}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="3" Grid.Column="0">
+                                <TextBlock Text="Змінити режим (CycleMode)" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3" />
+                                <TextBox x:Name="HotkeyCycleModeBox" Style="{StaticResource DarkTextBoxStyle}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,8">
+                                <TextBlock Text="Новий чат (NewChat)" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3" />
+                                <TextBox x:Name="HotkeyNewChatBox" Style="{StaticResource DarkTextBoxStyle}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,0,8">
+                                <TextBlock Text="Пауза / Продовжити (TogglePause)" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3" />
+                                <TextBox x:Name="HotkeyPauseBox" Style="{StaticResource DarkTextBoxStyle}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,0,0,8">
+                                <TextBlock Text="Прокрутка вгору (ScrollUp)" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3" />
+                                <TextBox x:Name="HotkeyScrollUpBox" Style="{StaticResource DarkTextBoxStyle}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="3" Grid.Column="2">
+                                <TextBlock Text="Прокрутка вниз (ScrollDown)" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3" />
+                                <TextBox x:Name="HotkeyScrollDownBox" Style="{StaticResource DarkTextBoxStyle}" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 8. About & Author GitHub Section -->
+                <Border Background="{StaticResource BgCardBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="16,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock Text="Про програму · CheetingBar v1.0.0"
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource AccentCyanBrush}" />
+                            <TextBlock Text="Створено Vadim Dudar (@Vadim-Dudar) — Open-Source суфлер реального часу на базі Groq LPU та OpenRouter API."
+                                       FontSize="11.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,4,0,0" />
+                            <TextBlock Text="github.com/Vadim-Dudar"
+                                       FontFamily="Consolas"
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       Margin="0,3,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center">
+                            <Button Content="GitHub автора ↗"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Padding="12,6"
+                                    FontSize="11.5"
+                                    Margin="0,0,8,0"
+                                    ToolTip="Відкрити https://github.com/Vadim-Dudar"
+                                    Click="OpenAuthorGitHubButton_Click" />
+                            <Button Content="⭐ Репозиторій ↗"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="10,6"
+                                    FontSize="11.5"
+                                    ToolTip="Відкрити https://github.com/Vadim-Dudar/CheetingBar"
+                                    Click="OpenRepositoryButton_Click" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Footer Bar -->
+        <Border Grid.Row="2"
+                Background="#141B2B"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock x:Name="ValidationErrorText"
+                           Grid.Column="0"
+                           Foreground="#FCA5A5"
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           TextWrapping="Wrap"
+                           Margin="0,0,12,0" />
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Content="Скасувати"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Width="104"
+                            Margin="0,0,8,0"
+                            Click="CancelButton_Click" />
+                    <Button x:Name="SaveButton"
+                            Content="Зберегти"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Width="116"
+                            Click="SaveButton_Click" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

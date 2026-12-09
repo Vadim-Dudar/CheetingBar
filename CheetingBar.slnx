@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CheetingBar.Core/CheetingBar.Core.csproj" />
+    <Project Path="src/CheetingBar.App/CheetingBar.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CheetingBar.Tests/CheetingBar.Tests.csproj" />
+  </Folder>
+</Solution>
