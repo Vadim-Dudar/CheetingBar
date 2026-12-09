@@ -4,7 +4,7 @@ namespace CheetingBar.App.Services;
 
 public static class AppLinks
 {
-    public const string AppVersion = "v1.0.0";
+    public const string AppVersion = "v1.0.1";
     public const string AuthorName = "Vadim Dudar";
     public const string AuthorHandle = "@Vadim-Dudar";
     public const string AuthorGitHubUrl = "https://github.com/Vadim-Dudar";

@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
+    <InternalsVisibleTo Include="CheetingBar.Tests" />
   </ItemGroup>
 
 </Project>

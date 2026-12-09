@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CheetingBar.Core.Interfaces;
@@ -67,19 +68,57 @@ public sealed class SettingsStore : ISettingsStore
                 var loaded = DeserializeResilient(json);
                 var normalized = Normalize(loaded ?? new AppSettings());
 
-                normalized.OpenRouterApiKey = WindowsSecretProtector.Unprotect(normalized.OpenRouterApiKey);
-                normalized.GroqApiKey = WindowsSecretProtector.Unprotect(normalized.GroqApiKey);
+                bool openRouterOk = WindowsSecretProtector.TryUnprotect(
+                    normalized.OpenRouterApiKey,
+                    out var openRouterKey,
+                    out var openRouterWasEncrypted);
+                bool groqOk = WindowsSecretProtector.TryUnprotect(
+                    normalized.GroqApiKey,
+                    out var groqKey,
+                    out var groqWasEncrypted);
+                bool contextOk = WindowsSecretProtector.TryUnprotectText(
+                    normalized.SessionContext,
+                    out var sessionContext,
+                    out var contextWasEncrypted);
+                bool questionsOk = WindowsSecretProtector.TryUnprotectText(
+                    normalized.PrepExpectedQuestions,
+                    out var expectedQuestions,
+                    out var questionsWasEncrypted);
+                bool prefsOk = WindowsSecretProtector.TryUnprotectText(
+                    normalized.PrepTeacherPreferences,
+                    out var teacherPreferences,
+                    out var prefsWasEncrypted);
 
+                normalized.OpenRouterApiKey = openRouterKey;
+                normalized.GroqApiKey = groqKey;
+                normalized.SessionContext = sessionContext;
+                normalized.PrepExpectedQuestions = expectedQuestions;
+                normalized.PrepTeacherPreferences = teacherPreferences;
+
+                bool hasDecryptFailure = !openRouterOk || !groqOk || !contextOk || !questionsOk || !prefsOk;
+                bool hasLegacyPlaintext =
+                    (!string.IsNullOrWhiteSpace(openRouterKey) && !openRouterWasEncrypted) ||
+                    (!string.IsNullOrWhiteSpace(groqKey) && !groqWasEncrypted) ||
+                    (!string.IsNullOrWhiteSpace(sessionContext) && !contextWasEncrypted) ||
+                    (!string.IsNullOrWhiteSpace(expectedQuestions) && !questionsWasEncrypted) ||
+                    (!string.IsNullOrWhiteSpace(teacherPreferences) && !prefsWasEncrypted);
+
+                bool migratedLegacyHotkeys = false;
                 if (normalized.Hotkeys.IsLegacyAltDefaults())
                 {
                     normalized.Hotkeys = HotkeySettings.CreateNumpadPreset();
+                    migratedLegacyHotkeys = true;
+                }
+
+                if ((migratedLegacyHotkeys || hasLegacyPlaintext) && !hasDecryptFailure)
+                {
                     try
                     {
                         SaveNormalizedUnsafe(normalized);
                     }
                     catch
                     {
-                        // Non-fatal: still return migrated Numpad defaults in memory.
+                        // Non-fatal on Load (e.g. read-only settings file): still return loaded settings in memory.
                     }
                 }
 
@@ -105,15 +144,25 @@ public sealed class SettingsStore : ISettingsStore
 
     private void SaveNormalizedUnsafe(AppSettings normalized)
     {
+        // Encrypt all sensitive fields BEFORE touching disk; fail-closed if DPAPI is unavailable.
+        var toPersist = normalized.Clone();
+        toPersist.OpenRouterApiKey = WindowsSecretProtector.Protect(toPersist.OpenRouterApiKey);
+        toPersist.GroqApiKey = WindowsSecretProtector.Protect(toPersist.GroqApiKey);
+        toPersist.SessionContext = WindowsSecretProtector.ProtectText(toPersist.SessionContext);
+        toPersist.PrepExpectedQuestions = WindowsSecretProtector.ProtectText(toPersist.PrepExpectedQuestions);
+        toPersist.PrepTeacherPreferences = WindowsSecretProtector.ProtectText(toPersist.PrepTeacherPreferences);
+
+        EnsureProtectedOrEmpty(toPersist.OpenRouterApiKey, nameof(toPersist.OpenRouterApiKey));
+        EnsureProtectedOrEmpty(toPersist.GroqApiKey, nameof(toPersist.GroqApiKey));
+        EnsureProtectedOrEmpty(toPersist.SessionContext, nameof(toPersist.SessionContext));
+        EnsureProtectedOrEmpty(toPersist.PrepExpectedQuestions, nameof(toPersist.PrepExpectedQuestions));
+        EnsureProtectedOrEmpty(toPersist.PrepTeacherPreferences, nameof(toPersist.PrepTeacherPreferences));
+
         var directory = Path.GetDirectoryName(SettingsFilePath);
         if (!string.IsNullOrEmpty(directory))
         {
             Directory.CreateDirectory(directory);
         }
-
-        var toPersist = normalized.Clone();
-        toPersist.OpenRouterApiKey = WindowsSecretProtector.Protect(toPersist.OpenRouterApiKey);
-        toPersist.GroqApiKey = WindowsSecretProtector.Protect(toPersist.GroqApiKey);
 
         var tempPath = $"{SettingsFilePath}.{Guid.NewGuid():N}.tmp";
         try
@@ -137,6 +186,16 @@ public sealed class SettingsStore : ISettingsStore
             }
 
             throw;
+        }
+    }
+
+    private static void EnsureProtectedOrEmpty(string? value, string fieldName)
+    {
+        if (!string.IsNullOrEmpty(value) &&
+            !value.StartsWith(WindowsSecretProtector.EncryptedPrefix, StringComparison.Ordinal))
+        {
+            throw new CryptographicException(
+                $"Відмова у збереженні незашифрованого поля '{fieldName}': потрібне шифрування Windows DPAPI.");
         }
     }
 

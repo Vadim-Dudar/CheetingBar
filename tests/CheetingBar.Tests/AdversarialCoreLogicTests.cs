@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using CheetingBar.Core.Bridge;
@@ -596,6 +597,191 @@ public sealed class AdversarialCoreLogicTests
     public void WindowsSecretProtector_TamperedOrCorruptValuesReturnEmpty(string stored)
     {
         Assert.Equal(string.Empty, WindowsSecretProtector.Unprotect(stored));
+        Assert.Equal(string.Empty, WindowsSecretProtector.UnprotectText(stored));
+    }
+
+    [Fact]
+    public void WindowsSecretProtector_ProtectThrowsCryptographicExceptionOnDpapiFailure_NeverReturnsPlaintext()
+    {
+        WindowsSecretProtector.ProtectBytesOverride = _ => throw new InvalidOperationException("DPAPI unavailable");
+        try
+        {
+            Assert.Throws<CryptographicException>(() => WindowsSecretProtector.Protect("gsk_super_secret_key"));
+            Assert.Throws<CryptographicException>(() => WindowsSecretProtector.ProtectText("Секретний контекст іспиту"));
+        }
+        finally
+        {
+            WindowsSecretProtector.ProtectBytesOverride = null;
+        }
+
+        WindowsSecretProtector.ProtectBytesOverride = _ => Array.Empty<byte>();
+        try
+        {
+            Assert.Throws<CryptographicException>(() => WindowsSecretProtector.Protect("sk-or-empty-cipher"));
+            Assert.Throws<CryptographicException>(() => WindowsSecretProtector.ProtectText("Контекст"));
+        }
+        finally
+        {
+            WindowsSecretProtector.ProtectBytesOverride = null;
+        }
+    }
+
+    [Fact]
+    public void WindowsSecretProtector_ProtectTextPreservesFormattingAndEncryptsLiteralDpapiPrefix()
+    {
+        const string formatted = "  dpapi: конспект з криптографії\n\t- Питання 1\n  ";
+        var stored = WindowsSecretProtector.ProtectText(formatted);
+
+        Assert.StartsWith(WindowsSecretProtector.EncryptedPrefix, stored);
+        Assert.DoesNotContain("конспект", stored);
+        Assert.NotEqual(formatted, stored);
+        Assert.Equal(formatted, WindowsSecretProtector.UnprotectText(stored));
+        // Idempotent when already a genuinely encrypted DPAPI blob
+        Assert.Equal(stored, WindowsSecretProtector.ProtectText(stored));
+    }
+
+    [Fact]
+    public void SettingsStore_EncryptsExamPrepContextAndApiKeysAtRest_NoPlaintextOnDisk()
+    {
+        WithTempDir(dir =>
+        {
+            var path = Path.Combine(dir, "settings.json");
+            var store = new SettingsStore(path);
+
+            const string groqKey = "gsk_live_secret_token_12345";
+            const string openRouterKey = "sk-or-v1-secret_token_67890";
+            const string sessionContext = "Захист диплому: Distributed Consensus (Raft vs Paxos)";
+            const string expectedQuestions = "1. Чому Raft легший для розуміння?\n2. Як працює leader election?";
+            const string teacherPrefs = "Викладач любить короткі приклади з кодом на C#";
+
+            store.Save(new AppSettings
+            {
+                GroqApiKey = groqKey,
+                OpenRouterApiKey = openRouterKey,
+                SessionContext = sessionContext,
+                PrepExpectedQuestions = expectedQuestions,
+                PrepTeacherPreferences = teacherPrefs
+            });
+
+            var rawJson = File.ReadAllText(path);
+            Assert.DoesNotContain(groqKey, rawJson);
+            Assert.DoesNotContain(openRouterKey, rawJson);
+            Assert.DoesNotContain("Distributed Consensus", rawJson);
+            Assert.DoesNotContain("leader election", rawJson);
+            Assert.DoesNotContain("коротки", rawJson);
+            Assert.DoesNotContain(teacherPrefs, rawJson);
+
+            using var doc = JsonDocument.Parse(rawJson);
+            var root = doc.RootElement;
+            Assert.StartsWith(WindowsSecretProtector.EncryptedPrefix, root.GetProperty("groqApiKey").GetString());
+            Assert.StartsWith(WindowsSecretProtector.EncryptedPrefix, root.GetProperty("openRouterApiKey").GetString());
+            Assert.StartsWith(WindowsSecretProtector.EncryptedPrefix, root.GetProperty("sessionContext").GetString());
+            Assert.StartsWith(WindowsSecretProtector.EncryptedPrefix, root.GetProperty("prepExpectedQuestions").GetString());
+            Assert.StartsWith(WindowsSecretProtector.EncryptedPrefix, root.GetProperty("prepTeacherPreferences").GetString());
+
+            var loaded = store.Load();
+            Assert.Equal(groqKey, loaded.GroqApiKey);
+            Assert.Equal(openRouterKey, loaded.OpenRouterApiKey);
+            Assert.Equal(sessionContext, loaded.SessionContext);
+            Assert.Equal(expectedQuestions, loaded.PrepExpectedQuestions);
+            Assert.Equal(teacherPrefs, loaded.PrepTeacherPreferences);
+        });
+    }
+
+    [Fact]
+    public void SettingsStore_SaveAbortsOnDpapiFailure_NeverWritesPlaintextAndPreservesExistingFile()
+    {
+        WithTempDir(dir =>
+        {
+            var path = Path.Combine(dir, "settings.json");
+            var store = new SettingsStore(path);
+
+            store.Save(new AppSettings
+            {
+                GroqApiKey = "gsk_original_key",
+                SessionContext = "Оригінальний контекст"
+            });
+            var originalRaw = File.ReadAllText(path);
+
+            WindowsSecretProtector.ProtectBytesOverride = _ => throw new InvalidOperationException("Simulated DPAPI failure");
+            try
+            {
+                Assert.Throws<CryptographicException>(() => store.Save(new AppSettings
+                {
+                    GroqApiKey = "gsk_must_never_touch_disk_plaintext",
+                    SessionContext = "Таємні нотатки що не мають опинитися відкритим текстом"
+                }));
+            }
+            finally
+            {
+                WindowsSecretProtector.ProtectBytesOverride = null;
+            }
+
+            Assert.Equal(originalRaw, File.ReadAllText(path));
+            Assert.DoesNotContain("gsk_must_never_touch_disk_plaintext", File.ReadAllText(path));
+            Assert.Single(Directory.GetFiles(dir)); // no leftover .tmp files
+        });
+    }
+
+    [Fact]
+    public void SettingsStore_MigratesLegacyPlaintextPrepContextAndKeysToDpapiOnLoad()
+    {
+        WithTempDir(dir =>
+        {
+            var path = Path.Combine(dir, "settings.json");
+            File.WriteAllText(path, """
+                {
+                  "groqApiKey": "gsk_legacy_plaintext_key",
+                  "sessionContext": "Legacy v1.0.0 plaintext exam context",
+                  "prepExpectedQuestions": "Legacy question list",
+                  "prepTeacherPreferences": "Legacy teacher style"
+                }
+                """);
+
+            var loaded = new SettingsStore(path).Load();
+
+            Assert.Equal("gsk_legacy_plaintext_key", loaded.GroqApiKey);
+            Assert.Equal("Legacy v1.0.0 plaintext exam context", loaded.SessionContext);
+            Assert.Equal("Legacy question list", loaded.PrepExpectedQuestions);
+            Assert.Equal("Legacy teacher style", loaded.PrepTeacherPreferences);
+
+            // File on disk must now be upgraded to DPAPI ciphertext with zero plaintext left behind.
+            var migratedRaw = File.ReadAllText(path);
+            Assert.DoesNotContain("gsk_legacy_plaintext_key", migratedRaw);
+            Assert.DoesNotContain("Legacy v1.0.0 plaintext exam context", migratedRaw);
+            Assert.DoesNotContain("Legacy question list", migratedRaw);
+            Assert.DoesNotContain("Legacy teacher style", migratedRaw);
+
+            using var doc = JsonDocument.Parse(migratedRaw);
+            var root = doc.RootElement;
+            Assert.StartsWith(WindowsSecretProtector.EncryptedPrefix, root.GetProperty("groqApiKey").GetString());
+            Assert.StartsWith(WindowsSecretProtector.EncryptedPrefix, root.GetProperty("sessionContext").GetString());
+            Assert.StartsWith(WindowsSecretProtector.EncryptedPrefix, root.GetProperty("prepExpectedQuestions").GetString());
+            Assert.StartsWith(WindowsSecretProtector.EncryptedPrefix, root.GetProperty("prepTeacherPreferences").GetString());
+        });
+    }
+
+    [Fact]
+    public void SettingsStore_DoesNotOverwriteFileWithTamperedDpapiBlobDuringLegacyMigration()
+    {
+        WithTempDir(dir =>
+        {
+            var path = Path.Combine(dir, "settings.json");
+            const string raw = """
+                {
+                  "sessionContext": "plain-note",
+                  "groqApiKey": "dpapi:AAAA"
+                }
+                """;
+            File.WriteAllText(path, raw);
+
+            var loaded = new SettingsStore(path).Load();
+
+            Assert.Equal("plain-note", loaded.SessionContext);
+            Assert.Equal(string.Empty, loaded.GroqApiKey);
+            // Tampered dpapi: blob prevented auto-overwrite so unreadable ciphertext is not silently destroyed.
+            Assert.Equal(raw, File.ReadAllText(path));
+        });
     }
 
     // ------------------------------------------------------------------

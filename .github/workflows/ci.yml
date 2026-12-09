@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    env:
+      ContinuousIntegrationBuild: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore dependencies (locked mode)
+        run: dotnet restore CheetingBar.slnx --locked-mode
+
+      - name: Build Release
+        run: dotnet build CheetingBar.slnx -c Release --no-restore
+
+      - name: Run xUnit Test Suite
+        run: dotnet test CheetingBar.slnx -c Release --no-build --verbosity normal

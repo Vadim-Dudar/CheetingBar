@@ -25,11 +25,11 @@
                 BorderThickness="0,0,0,1"
                 Padding="20,14">
             <StackPanel>
-                <TextBlock Text="Налаштування CheetingBar · Pure Cloud API (v1.0.0)"
+                <TextBlock Text="Налаштування CheetingBar · Pure Cloud API (v1.0.1)"
                            FontSize="17"
                            FontWeight="SemiBold"
                            Foreground="{StaticResource TextPrimaryBrush}" />
-                <TextBlock Text="API-ключі шифруються через Windows DPAPI. Вікно приховане від запису та демонстрації екрана."
+                <TextBlock Text="API-ключі та контекст підготовки шифруються через Windows DPAPI. Вікно приховане від запису та демонстрації екрана."
                            FontSize="11.5"
                            Foreground="{StaticResource TextMutedBrush}"
                            Margin="0,3,0,0" />
@@ -789,7 +789,7 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                            <TextBlock Text="Про програму · CheetingBar v1.0.0"
+                            <TextBlock Text="Про програму · CheetingBar v1.0.1"
                                        FontSize="13.5"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource AccentCyanBrush}" />

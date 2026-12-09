@@ -326,8 +326,16 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         var nextEnabled = !Settings.CaptureMicrophone;
         var updated = Settings.Clone();
         updated.CaptureMicrophone = nextEnabled;
-        _settingsStore.Save(updated);
-        Settings = _settingsStore.Load();
+        try
+        {
+            _settingsStore.Save(updated);
+            Settings = _settingsStore.Load();
+        }
+        catch (Exception ex)
+        {
+            ErrorOccurred?.Invoke($"Не вдалося зберегти налаштування мікрофона: {ex.Message}");
+            Settings = updated;
+        }
 
         _audioPipeline.SetMicrophoneEnabled(nextEnabled);
         return nextEnabled;

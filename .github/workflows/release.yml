@@ -1,0 +1,141 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (e.g. 1.0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    env:
+      ContinuousIntegrationBuild: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $ver = "${{ inputs.version }}".TrimStart("v")
+            $tag = "v$ver"
+          } else {
+            $tag = "${{ github.ref_name }}"
+            $ver = $tag.TrimStart("v")
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Restore & run full test suite (locked mode)
+        run: |
+          dotnet restore CheetingBar.slnx --locked-mode
+          dotnet test CheetingBar.slnx -c Release --no-restore
+
+      - name: Publish standalone executable, ZIP, and SHA256SUMS.txt
+        shell: pwsh
+        env:
+          AUTHENTICODE_PFX_BASE64: ${{ secrets.AUTHENTICODE_PFX_BASE64 }}
+          AUTHENTICODE_PFX_PASSWORD: ${{ secrets.AUTHENTICODE_PFX_PASSWORD }}
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $certPath = ""
+          try {
+            if (-not [string]::IsNullOrWhiteSpace($env:AUTHENTICODE_PFX_BASE64)) {
+              $certPath = Join-Path $env:RUNNER_TEMP "signing-cert.pfx"
+              [System.IO.File]::WriteAllBytes($certPath, [System.Convert]::FromBase64String($env:AUTHENTICODE_PFX_BASE64))
+              .\scripts\publish-release.ps1 `
+                -Version $version `
+                -SignCertPath $certPath `
+                -SignCertPassword $env:AUTHENTICODE_PFX_PASSWORD `
+                -RequireSigned
+            } else {
+              .\scripts\publish-release.ps1 -Version $version
+            }
+          }
+          finally {
+            if (-not [string]::IsNullOrWhiteSpace($certPath) -and (Test-Path $certPath)) {
+              Remove-Item -Force $certPath
+            }
+          }
+
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/CheetingBar-v${{ steps.version.outputs.version }}-win-x64/CheetingBar.App.exe
+            dist/CheetingBar-v${{ steps.version.outputs.version }}-win-x64.zip
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          $tag = "${{ steps.version.outputs.tag }}"
+          $exe = "dist/CheetingBar-v$ver-win-x64/CheetingBar.App.exe"
+          $zip = "dist/CheetingBar-v$ver-win-x64.zip"
+          $sums = "dist/SHA256SUMS.txt"
+
+          $checksumContent = (Get-Content -Raw $sums).Trim()
+          $notesTemplate = @'
+          ## ⚡ CheetingBar __TAG__ — Security Hardening & Release Integrity
+
+          Standalone AI teleprompter for Windows 10/11 (x64) — **Pure Cloud API Edition (Groq LPU & OpenRouter)**, built deterministically with locked NuGet dependencies and GitHub Build Provenance Attestation.
+
+          ### 🔒 Security & Integrity Highlights
+          - **Fail-Closed Windows DPAPI Encryption**: Removed silent plaintext fallback in `WindowsSecretProtector` — if Windows DPAPI is unavailable or fails, saving aborts with `CryptographicException` rather than writing API keys or confidential notes in plaintext.
+          - **Encrypted Exam Preparation Context at Rest**: `SessionContext`, `PrepExpectedQuestions`, and `PrepTeacherPreferences` are now encrypted with Windows DPAPI (`CurrentUser`) in `settings.json`, with automatic in-place migration from `v1.0.0` plaintext files.
+          - **Verifiable Supply Chain & Artifacts**: Committed `packages.lock.json` (built with `--locked-mode`), published `SHA256SUMS.txt`, added Authenticode signing support to `scripts/publish-release.ps1`, and attached GitHub SLSA Build Provenance Attestations.
+
+          ### 📥 Download & Verify
+          - **Standalone executable:** `CheetingBar.App.exe`
+          - **ZIP archive:** `CheetingBar-v__VER__-win-x64.zip` (includes `CheetingBar.App.exe`, `README.md`, `LICENSE`)
+          - **Checksums:** `SHA256SUMS.txt`
+
+          ```text
+          __CHECKSUMS__
+          ```
+
+          Verify in PowerShell:
+          ```powershell
+          Get-FileHash .\CheetingBar.App.exe -Algorithm SHA256
+          ```
+
+          Or verify GitHub Build Provenance:
+          ```powershell
+          gh attestation verify .\CheetingBar.App.exe --owner Vadim-Dudar
+          ```
+          '@
+          $notes = $notesTemplate.Replace("__TAG__", $tag).Replace("__VER__", $ver).Replace("__CHECKSUMS__", $checksumContent)
+
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          [System.IO.File]::WriteAllText($notesFile, $notes, (New-Object System.Text.UTF8Encoding($false)))
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $exe $zip $sums --clobber
+            gh release edit $tag --title "CheetingBar $tag — Security Hardening & Release Integrity" --notes-file $notesFile
+          } else {
+            gh release create $tag $exe $zip $sums `
+              --title "CheetingBar $tag — Security Hardening & Release Integrity" `
+              --notes-file $notesFile
+          }

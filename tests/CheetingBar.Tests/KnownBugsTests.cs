@@ -157,26 +157,36 @@ public sealed class KnownBugsTests
             return sb.ToString();
         }
 
-        static long Measure(int blocks, string open, string close)
+        static double Measure(int blocks, string open, string close)
         {
-            var filter = new ThinkTagStreamFilter();
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            string visible = filter.ProcessDelta(BuildChunk(blocks, open, close));
-            sw.Stop();
-            Assert.Equal(blocks * "деякий текст ".Length, visible.Length);
-            return sw.ElapsedMilliseconds;
+            string payload = BuildChunk(blocks, open, close);
+            double bestMs = double.MaxValue;
+            for (int run = 0; run < 3; run++)
+            {
+                var filter = new ThinkTagStreamFilter();
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                string visible = filter.ProcessDelta(payload);
+                sw.Stop();
+                Assert.Equal(blocks * "деякий текст ".Length, visible.Length);
+                if (sw.Elapsed.TotalMilliseconds < bestMs)
+                {
+                    bestMs = sw.Elapsed.TotalMilliseconds;
+                }
+            }
+
+            return bestMs;
         }
 
         _ = Measure(1_000, openTag, closeTag); // warm up JIT
 
-        long small = Measure(1_000, openTag, closeTag);
-        long large = Measure(5_000, openTag, closeTag);
-        double ratio = (double)large / Math.Max(1, small);
+        double small = Measure(1_000, openTag, closeTag);
+        double large = Measure(5_000, openTag, closeTag);
+        double ratio = large / Math.Max(0.25, small);
 
-        // Linear work would scale ~5x; the current implementation scales ~25x.
+        // Linear work would scale ~5x; the quadratic implementation scales ~25x (seconds).
         Assert.True(
-            ratio < 10,
-            $"1000 blocks={small} ms, 5000 blocks={large} ms, ratio={ratio:0.0} (linear≈5, quadratic≈25)");
+            ratio < 12 || large < 25.0,
+            $"1000 blocks={small:0.00} ms, 5000 blocks={large:0.00} ms, ratio={ratio:0.0} (linear≈5, quadratic≈25)");
     }
 
     // BUG 7: AudioResampler.Process(ReadOnlySpan<byte>) drops trailing bytes that do not

@@ -666,7 +666,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var next = _currentProvider == LlmProvider.Groq
             ? LlmProvider.OpenRouter
             : LlmProvider.Groq;
-        await _orchestrator.SwitchProviderAsync(next);
+        try
+        {
+            await _orchestrator.SwitchProviderAsync(next);
+        }
+        catch (Exception ex)
+        {
+            ShowError($"Не вдалося перемкнути провайдера: {ex.Message}");
+        }
     }
 
     private void ExecuteTogglePrepPanel()
@@ -689,7 +696,15 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         updated.PrepExpectedQuestions = PrepExpectedQuestionsDraft.Trim();
         updated.PrepTeacherPreferences = PrepTeacherPreferencesDraft.Trim();
 
-        await _orchestrator.UpdateSettingsAsync(updated);
+        try
+        {
+            await _orchestrator.UpdateSettingsAsync(updated);
+        }
+        catch (Exception ex)
+        {
+            ShowError($"Не вдалося зберегти підготовку: {ex.Message}");
+            return;
+        }
 
         RunOnUi(() =>
         {

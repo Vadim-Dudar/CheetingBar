@@ -13,7 +13,7 @@ Listens to live dialogue via dual-channel WASAPI audio and streams real-time ans
 <br />
 
 <a href="https://github.com/Vadim-Dudar/CheetingBar/releases/latest">
-  <img src="https://img.shields.io/badge/⬇_Download_CheetingBar_v1.0.0_(Windows_x64)-0284c7?style=for-the-badge&labelColor=0f172a" alt="Download CheetingBar v1.0.0" height="42" />
+  <img src="https://img.shields.io/badge/⬇_Download_CheetingBar_v1.0.1_(Windows_x64)-0284c7?style=for-the-badge&labelColor=0f172a" alt="Download CheetingBar v1.0.1" height="42" />
 </a>
 
 <sub>Built by <a href="https://github.com/Vadim-Dudar"><strong>Vadim Dudar (@Vadim-Dudar)</strong></a></sub>
@@ -38,15 +38,16 @@ Listens to live dialogue via dual-channel WASAPI audio and streams real-time ans
   - Toggleable **Click-Through** mode (`WS_EX_TRANSPARENT`) and focus-safe global **Numpad hotkeys** so the active meeting or IDE window never loses focus.
 - **📝 Built-In Session Prep Drawer:**
   - Paste your topic, project notes, expected questions, or preferred answer style before a call (supports importing `.txt`, `.md`, or source files).
-- **🔒 Privacy by Design:**
+- **🔒 Privacy & Security by Design:**
   - Transcripts, audio clips, and chat history live **strictly in RAM** and are purged immediately on **New Chat** or app exit.
-  - API keys stored in `%APPDATA%\CheetingBar\settings.json` are encrypted at rest via **Windows DPAPI (`CurrentUser`)**.
+  - Both API keys (`GroqApiKey`, `OpenRouterApiKey`) and exam preparation notes (`SessionContext`, `PrepExpectedQuestions`, `PrepTeacherPreferences`) stored in `%APPDATA%\CheetingBar\settings.json` are encrypted at rest via **fail-closed Windows DPAPI (`CurrentUser`)** — saving aborts rather than ever falling back to plaintext.
+  - Releases are built deterministically with pinned NuGet lock files (`packages.lock.json`, `--locked-mode`), `SHA256SUMS.txt` checksums, GitHub Build Provenance Attestations, and Authenticode signing support.
 
 ---
 
 ## 🚀 Quick Start (2 Minutes)
 
-1. **Download the latest release** from [**GitHub Releases**](https://github.com/Vadim-Dudar/CheetingBar/releases/latest) (`CheetingBar.App.exe` or `CheetingBar-v1.0.0-win-x64.zip`).
+1. **Download the latest release** from [**GitHub Releases**](https://github.com/Vadim-Dudar/CheetingBar/releases/latest) (`CheetingBar.App.exe` or `CheetingBar-v1.0.1-win-x64.zip`, plus `SHA256SUMS.txt`).
 2. **Run `CheetingBar.App.exe`** — single self-contained executable, no `.NET`, Python, or driver setup needed.
 3. Click **⚙** in the top-right corner of the overlay to open **Settings**:
    - Get a free **Groq API Key** at [console.groq.com/keys](https://console.groq.com/keys), paste it in, and click **Verify**. One key powers both **Groq LPU** answers and **Groq Whisper** speech-to-text.
@@ -72,16 +73,30 @@ Listens to live dialogue via dual-channel WASAPI audio and streams real-time ans
 
 ---
 
+## 🔐 Verifying Release Integrity
+
+Every GitHub Release ships a **`SHA256SUMS.txt`** checksum manifest and a **GitHub SLSA Build Provenance Attestation**:
+
+```powershell
+# 1. Verify SHA-256 checksum against SHA256SUMS.txt from the GitHub Release
+(Get-FileHash .\CheetingBar.App.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+
+# 2. (Optional) Verify cryptographic GitHub Actions build provenance via GitHub CLI
+gh attestation verify .\CheetingBar.App.exe --owner Vadim-Dudar
+```
+
+---
+
 ## 🏗 Project Structure
 
 ```text
 src/
-├── CheetingBar.Core/   # Pure .NET 8 domain logic (WASAPI, VAD, STT/LLM clients, DPAPI, orchestrator — zero UI deps)
+├── CheetingBar.Core/   # Pure .NET 8 domain logic (WASAPI, VAD, STT/LLM clients, fail-closed DPAPI, orchestrator)
 └── CheetingBar.App/    # WPF stealth overlay, Settings UI, Win32 hooks, Markdown renderer, System Tray
 tests/
-└── CheetingBar.Tests/  # 295 offline xUnit unit, cloud-mock, adversarial & performance tests
+└── CheetingBar.Tests/  # 301 offline xUnit unit, cloud-mock, security, adversarial & performance tests
 scripts/
-└── publish-release.ps1 # Self-contained single-file win-x64 build & ZIP packager
+└── publish-release.ps1 # Locked-mode single-file win-x64 packager, Authenticode signing & SHA256SUMS generator
 ```
 
 ---
@@ -95,15 +110,19 @@ Requirements: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on 
 git clone https://github.com/Vadim-Dudar/CheetingBar.git
 cd CheetingBar
 
-# Build and run the full test suite
-dotnet build CheetingBar.slnx -c Release
-dotnet test CheetingBar.slnx -c Release
+# Restore pinned NuGet dependencies (packages.lock.json), build, and run tests
+dotnet restore CheetingBar.slnx --locked-mode
+dotnet build CheetingBar.slnx -c Release --no-restore
+dotnet test CheetingBar.slnx -c Release --no-build
 
-# Publish standalone single-file CheetingBar.App.exe + ZIP archive
+# Publish standalone single-file CheetingBar.App.exe + ZIP archive + SHA256SUMS.txt
 .\scripts\publish-release.ps1
+
+# Optional: sign with an Authenticode certificate (.pfx or Windows certificate store thumbprint)
+.\scripts\publish-release.ps1 -SignCertPath ".\cert.pfx" -SignCertPassword "<password>" -RequireSigned
 ```
 
-The standalone executable will be generated at `dist\CheetingBar-v1.0.0-win-x64\CheetingBar.App.exe`.
+Artifacts are generated in `dist\CheetingBar-v1.0.1-win-x64\CheetingBar.App.exe`, `dist\CheetingBar-v1.0.1-win-x64.zip`, and `dist\SHA256SUMS.txt`.
 
 ---
 
