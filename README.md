@@ -2,8 +2,8 @@
 
 # ⚡ CheetingBar
 
-**Ультрашвидкий автономний AI-суфлер для Windows (Pure Cloud API Edition)**  
-Слухає діалог у реальному часі та миттєво стрімить підказки прямо під вебкамерою — без браузерних розширень, локальних моделей чи встановлення `.NET`.
+**Ultra-fast standalone AI teleprompter for Windows (Pure Cloud API Edition)**  
+Listens to live dialogue via dual-channel WASAPI audio and streams real-time answers right beneath your webcam — with zero browser extensions, zero local ML runtimes, and zero `.NET` installation required.
 
 [![Latest Release](https://img.shields.io/github/v/release/Vadim-Dudar/CheetingBar?style=for-the-badge&logo=github&color=0ea5e9)](https://github.com/Vadim-Dudar/CheetingBar/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows)](https://github.com/Vadim-Dudar/CheetingBar/releases/latest)
@@ -13,87 +13,102 @@
 <br />
 
 <a href="https://github.com/Vadim-Dudar/CheetingBar/releases/latest">
-  <img src="https://img.shields.io/badge/⬇_Завантажити_CheetingBar_v1.0.0_(Windows_x64)-0284c7?style=for-the-badge&labelColor=0f172a" alt="Download CheetingBar" height="42" />
+  <img src="https://img.shields.io/badge/⬇_Download_CheetingBar_v1.0.0_(Windows_x64)-0284c7?style=for-the-badge&labelColor=0f172a" alt="Download CheetingBar v1.0.0" height="42" />
 </a>
 
-<sub>Створено <a href="https://github.com/Vadim-Dudar"><strong>Vadim Dudar (@Vadim-Dudar)</strong></a></sub>
+<sub>Built by <a href="https://github.com/Vadim-Dudar"><strong>Vadim Dudar (@Vadim-Dudar)</strong></a></sub>
 
 </div>
 
 ---
 
-## ✨ Основні можливості
+## ✨ Key Features
 
-- **⚡ Миттєвий стрімінг через Cloud API (без розширень браузера):**
-  - **Groq LPU** *(за замовчуванням)* — старт відповіді за ~0.2 с (500–1000+ токенів/с), безкоштовний ліміт, один API-ключ одразу для LLM (`llama-3.3-70b-versatile`, `llama-3.1-8b-instant`, `qwen/qwen3-32b`, `openai/gpt-oss-120b` + динамічний каталог) і для розпізнавання мовлення.
-  - **OpenRouter API** — сотні моделей із фільтром **«Тільки безкоштовні (`:free`)»**, пошуком, маршрутизацією `provider.sort = "latency"` та керуванням **Reasoning Effort** (`Auto`, `None`, `Low`, `Medium`, `High`).
-  - Перемикання між **Groq ⚡** та **OpenRouter** у **1 клік** угорі суфлера.
-- **🎙 Подвійний аудіозахват (WASAPI) + локальний VAD та Анти-ехо:**
-  - Одночасно слухає звук комп'ютера (`[Викладач]`) і твій мікрофон (`[Я]`), локально відсікає тишу та speaker-to-mic ехо й надсилає в хмару тільки реальні фрази.
-  - Підтримує **Groq Whisper** (`whisper-large-v3-turbo` / `whisper-large-v3`) або **OpenRouter Audio/STT** із жорстким блокуванням сторонніх мов (`uk` + англійські терміни або `en`) та фільтром галюцинацій.
-- **👻 Невидимий Stealth-оверлей:**
-  - Прихований від демонстрації та запису екрана (`WDA_EXCLUDEFROMCAPTURE` — Zoom, Google Meet, Teams, Discord, OBS).
-  - Не відображається в панелі задач і в `Alt+Tab` (`WS_EX_TOOLWINDOW`).
-  - Режим **Click-Through** (`WS_EX_TRANSPARENT`) + керування однією рукою на **Numpad** без втрати фокусу.
-- **📝 Панель підготовки до здачі:**
-  - Встав опис роботи/лаби, очікувані питання й стиль викладача прямо перед дзвінком (підтримується імпорт із `.txt` / `.md` / файлів коду).
-- **🔒 Приватність за замовчуванням:**
-  - Транскрипти, аудіо й історія чату живуть **виключно в RAM** і миттєво очищаються при натисканні **«Новий чат»** або закритті програми.
-  - API-ключі на диску шифруються через **Windows DPAPI (`CurrentUser`)**.
-
----
-
-## 🚀 Швидкий старт за 2 хвилини
-
-1. **Завантаж останню версію** зі сторінки [**Releases**](https://github.com/Vadim-Dudar/CheetingBar/releases/latest) (`CheetingBar.App.exe` або `.zip`).
-2. **Запусти `CheetingBar.App.exe`** — один автономний файл, не потребує встановлення `.NET`, Python чи драйверів.
-3. Натисни **⚙** у правому верхньому куті суфлера → **Налаштування**:
-   - Отримай безкоштовний **Groq API Key** на [console.groq.com/keys](https://console.groq.com/keys) та встав його → натисни **«Перевірити»**. Один ключ одразу живить і швидкі відповіді **Groq LPU**, і транскрибацію **Groq Whisper**.
-   - *(Опційно)* додай **OpenRouter API Key** ([openrouter.ai/keys](https://openrouter.ai/keys)), якщо хочеш перемикатись на інші моделі з каталогу OpenRouter.
-   - Натисни **Зберегти**.
-4. Коли індикатор угорі стане **зеленим**, просто слухай співрозмовника й натискай **`NumPad 5`**!
+- **⚡ Instant Cloud API Streaming (No Browser Extensions):**
+  - **Groq LPU** *(default)* — sub-second first token (~0.2s, 500–1000+ tok/s) with a free tier; a single API key powers both LLM streaming (`llama-3.3-70b-versatile`, `llama-3.1-8b-instant`, `qwen/qwen3-32b`, `openai/gpt-oss-120b` + dynamic catalog) and Whisper speech recognition.
+  - **OpenRouter API** — hundreds of models with a **`:free` filter**, search, latency-optimized routing (`provider.sort = "latency"`), and **Reasoning Effort** control (`Auto`, `None`, `Low`, `Medium`, `High`) with automatic HTTP 400 fallback and `<think>` tag stripping.
+  - Switch between **Groq ⚡** and **OpenRouter** in **1 click** from the top bar or system tray.
+- **🎙 Dual-Channel WASAPI Audio + Local VAD & Anti-Echo:**
+  - Captures system loopback audio (`[Speaker]`) and your microphone (`[Me]`) simultaneously.
+  - Pure managed C# energy-adaptive VAD, segment batching, default-ON half-duplex echo gate + bidirectional echo deduplication — only clean speech segments reach the cloud.
+  - Supports **Groq Whisper** (`whisper-large-v3-turbo` / `whisper-large-v3`) and **OpenRouter Audio/STT**, with strict language locking (`uk` + English technical terms, or `en`) and hallucination filtering.
+- **👻 Capture-Excluded Stealth Overlay:**
+  - Invisible to screen sharing and screen recording (`WDA_EXCLUDEFROMCAPTURE` — Zoom, Google Meet, Microsoft Teams, Discord, OBS).
+  - Hidden from the Windows Taskbar and `Alt+Tab` (`WS_EX_TOOLWINDOW`).
+  - Toggleable **Click-Through** mode (`WS_EX_TRANSPARENT`) and focus-safe global **Numpad hotkeys** so the active meeting or IDE window never loses focus.
+- **📝 Built-In Session Prep Drawer:**
+  - Paste your topic, project notes, expected questions, or preferred answer style before a call (supports importing `.txt`, `.md`, or source files).
+- **🔒 Privacy by Design:**
+  - Transcripts, audio clips, and chat history live **strictly in RAM** and are purged immediately on **New Chat** or app exit.
+  - API keys stored in `%APPDATA%\CheetingBar\settings.json` are encrypted at rest via **Windows DPAPI (`CurrentUser`)**.
 
 ---
 
-## ⌨️ Гарячі клавіші (одна рука на Numpad)
+## 🚀 Quick Start (2 Minutes)
 
-> Тримай `NumLock` увімкненим. Усі клавіші можна перепризначити в **⚙ Налаштуваннях**.
+1. **Download the latest release** from [**GitHub Releases**](https://github.com/Vadim-Dudar/CheetingBar/releases/latest) (`CheetingBar.App.exe` or `CheetingBar-v1.0.0-win-x64.zip`).
+2. **Run `CheetingBar.App.exe`** — single self-contained executable, no `.NET`, Python, or driver setup needed.
+3. Click **⚙** in the top-right corner of the overlay to open **Settings**:
+   - Get a free **Groq API Key** at [console.groq.com/keys](https://console.groq.com/keys), paste it in, and click **Verify**. One key powers both **Groq LPU** answers and **Groq Whisper** speech-to-text.
+   - *(Optional)* Add an **OpenRouter API Key** from [openrouter.ai/keys](https://openrouter.ai/keys) to access hundreds of additional free and paid models.
+   - Click **Save**.
+4. Once the status indicator turns **green**, listen to the conversation and press **`NumPad 5`** whenever you want an answer!
 
-| Клавіша | Дія |
+---
+
+## ⌨️ One-Hand Numpad Hotkeys
+
+> Keep `NumLock` enabled. All hotkeys can be customized in **⚙ Settings**.
+
+| Hotkey | Action |
 |---|---|
-| `NumPad 5` *(центр)* | **Відповісти зараз** — миттєво дообробляє поточну фразу й стрімить відповідь |
-| `NumPad 8` / `NumPad 2` | Прокрутка тексту суфлера вгору / вниз без втрати фокусу |
-| `NumPad 4` | Пауза / продовження прослуховування аудіо |
-| `NumPad 6` | Перемкнути режим відповіді: `Коротко` → `Детально` → `Код` |
-| `NumPad 0` | Показати / сховати оверлей (слухання продовжується у фоні) |
-| `NumPad .` | Увімкнути / вимкнути **Click-Through** (кліки проходять крізь вікно) |
-| `NumPad *` | **Новий чат** (повне очищення RAM-буфера та історії) |
+| `NumPad 5` *(center)* | **Ask Now** — force-flushes pending speech and streams an answer |
+| `NumPad 8` / `NumPad 2` | Scroll teleprompter up / down without stealing window focus |
+| `NumPad 4` | Pause / resume audio listening |
+| `NumPad 6` | Cycle answer mode: `Short` → `Detailed` → `Code` |
+| `NumPad 0` | Show / hide overlay (listening continues in the background) |
+| `NumPad .` | Toggle **Click-Through** (mouse clicks pass right through the overlay) |
+| `NumPad *` | **New Chat** (immediately purges RAM transcript & chat history) |
 
 ---
 
-## 🛠 Збірка з вихідного коду
+## 🏗 Project Structure
 
-Вимоги: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) на Windows x64.
+```text
+src/
+├── CheetingBar.Core/   # Pure .NET 8 domain logic (WASAPI, VAD, STT/LLM clients, DPAPI, orchestrator — zero UI deps)
+└── CheetingBar.App/    # WPF stealth overlay, Settings UI, Win32 hooks, Markdown renderer, System Tray
+tests/
+└── CheetingBar.Tests/  # 295 offline xUnit unit, cloud-mock, adversarial & performance tests
+scripts/
+└── publish-release.ps1 # Self-contained single-file win-x64 build & ZIP packager
+```
+
+---
+
+## 🛠 Building from Source
+
+Requirements: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows x64.
 
 ```powershell
-# Клонування репозиторію
+# Clone the repository
 git clone https://github.com/Vadim-Dudar/CheetingBar.git
 cd CheetingBar
 
-# Збірка та запуск тестів
+# Build and run the full test suite
 dotnet build CheetingBar.slnx -c Release
 dotnet test CheetingBar.slnx -c Release
 
-# Збірка автономного single-file CheetingBar.App.exe та ZIP-архіву
+# Publish standalone single-file CheetingBar.App.exe + ZIP archive
 .\scripts\publish-release.ps1
 ```
 
-Готовий файл з'явиться в `dist\CheetingBar-v1.0.0-win-x64\CheetingBar.App.exe`.
+The standalone executable will be generated at `dist\CheetingBar-v1.0.0-win-x64\CheetingBar.App.exe`.
 
 ---
 
-## 👨‍💻 Автор
+## 👨‍💻 Author
 
-Розроблено **[Vadim Dudar](https://github.com/Vadim-Dudar)**
+Created by **[Vadim Dudar](https://github.com/Vadim-Dudar)**
 
-Якщо проєкт став у пригоді — постав **⭐ Star** цьому репозиторію та зазирай у мій профіль: [github.com/Vadim-Dudar](https://github.com/Vadim-Dudar)!
+If you find this project useful, consider leaving a **⭐ Star** and checking out my other projects at [github.com/Vadim-Dudar](https://github.com/Vadim-Dudar)!
