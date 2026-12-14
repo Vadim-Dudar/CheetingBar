@@ -22,13 +22,18 @@ public sealed class ScreenCaptureService : IScreenCaptureService
 
     public Task<CapturedScreenImage?> CaptureActiveScreenAsync(CancellationToken ct = default)
     {
+        return Task.Run(() => CaptureActiveScreenCore(ct), ct);
+    }
+
+    private static CapturedScreenImage? CaptureActiveScreenCore(CancellationToken ct)
+    {
         ct.ThrowIfCancellationRequested();
 
         var screen = Screen.FromPoint(Cursor.Position);
         var bounds = screen.Bounds;
         if (bounds.Width <= 0 || bounds.Height <= 0)
         {
-            return Task.FromResult<CapturedScreenImage?>(null);
+            return null;
         }
 
         using var rawBitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb);
@@ -62,9 +67,10 @@ public sealed class ScreenCaptureService : IScreenCaptureService
                 targetBitmap = resizedBitmap;
             }
 
+            ct.ThrowIfCancellationRequested();
+
             byte[] jpegBytes = EncodeJpegUnderLimit(targetBitmap);
-            var result = new CapturedScreenImage(jpegBytes, targetBitmap.Width, targetBitmap.Height, "image/jpeg");
-            return Task.FromResult<CapturedScreenImage?>(result);
+            return new CapturedScreenImage(jpegBytes, targetBitmap.Width, targetBitmap.Height, "image/jpeg");
         }
         finally
         {

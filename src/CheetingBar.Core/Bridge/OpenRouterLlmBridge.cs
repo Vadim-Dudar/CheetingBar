@@ -19,7 +19,10 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
 {
     public const string ChatCompletionsEndpoint = "https://openrouter.ai/api/v1/chat/completions";
     private const string WarmupEndpoint = "https://openrouter.ai/api/v1/models";
-    private const int MaxHistoryMessages = 24;
+    internal const int MaxHistoryMessages = 8;
+
+    internal TimeSpan StreamFirstTokenTimeout { get; set; } = TimeSpan.FromSeconds(45);
+    internal TimeSpan StreamChunkIdleTimeout { get; set; } = TimeSpan.FromSeconds(25);
 
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
@@ -115,12 +118,21 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
     }
 
     public Task<string> SendAskAsync(string prompt, bool isNewSession, CancellationToken ct = default)
-        => SendAskAsync(prompt, isNewSession, image: null, ct);
+        => SendAskAsync(prompt, isNewSession, image: null, systemPrompt: null, historyPrompt: null, ct);
+
+    public Task<string> SendAskAsync(
+        string prompt,
+        bool isNewSession,
+        CapturedScreenImage? image,
+        CancellationToken ct = default)
+        => SendAskAsync(prompt, isNewSession, image, systemPrompt: null, historyPrompt: null, ct);
 
     public async Task<string> SendAskAsync(
         string prompt,
         bool isNewSession,
         CapturedScreenImage? image,
+        string? systemPrompt,
+        string? historyPrompt,
         CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -169,7 +181,13 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
                     _history.Clear();
                 }
 
-                snapshotMessages = new List<ChatMessage>(_history.Count + 1);
+                bool hasSystemPrompt = !string.IsNullOrWhiteSpace(systemPrompt);
+                snapshotMessages = new List<ChatMessage>(_history.Count + (hasSystemPrompt ? 2 : 1));
+                if (hasSystemPrompt)
+                {
+                    snapshotMessages.Add(new ChatMessage("system", systemPrompt!));
+                }
+
                 snapshotMessages.AddRange(_history);
                 snapshotMessages.Add(new ChatMessage("user", prompt));
             }
@@ -199,7 +217,8 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
                     _history.Clear();
                 }
 
-                _history.Add(new ChatMessage("user", prompt));
+                var storedUserPrompt = string.IsNullOrWhiteSpace(historyPrompt) ? prompt : historyPrompt;
+                _history.Add(new ChatMessage("user", storedUserPrompt));
                 if (!string.IsNullOrWhiteSpace(answerText))
                 {
                     _history.Add(new ChatMessage("assistant", answerText));
@@ -508,7 +527,37 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
 
         while (!ct.IsCancellationRequested)
         {
-            string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+            string? line;
+            var readTimeout = receivedContent ? StreamChunkIdleTimeout : StreamFirstTokenTimeout;
+            using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                readCts.CancelAfter(readTimeout);
+                try
+                {
+                    line = await reader.ReadLineAsync(readCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    var partialTail = thinkFilter.Flush();
+                    if (!string.IsNullOrEmpty(partialTail))
+                    {
+                        fullText.Append(partialTail);
+                    }
+
+                    if (fullText.Length > 0)
+                    {
+                        ErrorReceived?.Invoke(
+                            requestId,
+                            "STREAM_TIMEOUT",
+                            "Стрім перервано через таймаут очікування — показано часткову відповідь.");
+                        return fullText.ToString().Trim();
+                    }
+
+                    throw new TimeoutException(
+                        "Модель не відповідає (таймаут стріму). Спробуй ще раз або перемкни модель.");
+                }
+            }
+
             if (line is null)
             {
                 break;
@@ -670,12 +719,11 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
 
     private void TrimHistoryUnsafe()
     {
-        // Keep the very first turn (contains system role & exam prep context) plus the most recent turns.
         while (_history.Count > MaxHistoryMessages)
         {
-            if (_history.Count >= 4)
+            if (_history.Count >= 2)
             {
-                _history.RemoveRange(2, 2);
+                _history.RemoveRange(0, 2);
             }
             else
             {

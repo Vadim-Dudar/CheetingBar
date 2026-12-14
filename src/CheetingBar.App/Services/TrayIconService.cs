@@ -29,6 +29,8 @@ public sealed class TrayIconService : IDisposable
             ShowImageMargin = false,
             ShowCheckMargin = true
         };
+        _contextMenu.HandleCreated += (_, _) => ApplyMenuCaptureExclusion();
+        _contextMenu.Opening += (_, _) => ApplyMenuCaptureExclusion();
 
         var toggleVisibilityItem = new ToolStripMenuItem("Показати / Сховати суфлер")
         {
@@ -178,6 +180,14 @@ public sealed class TrayIconService : IDisposable
         path.AddArc(bounds.X, bounds.Bottom - diameter, diameter, diameter, 90, 90);
         path.CloseFigure();
         return path;
+    }
+
+    private void ApplyMenuCaptureExclusion()
+    {
+        if (!_disposed && _contextMenu.IsHandleCreated)
+        {
+            NativeMethods.ApplyCaptureExclusionToHandle(_contextMenu.Handle);
+        }
     }
 
     public void Dispose()

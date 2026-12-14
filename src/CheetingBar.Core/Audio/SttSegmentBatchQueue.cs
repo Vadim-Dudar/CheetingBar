@@ -38,7 +38,10 @@ public sealed class SttSegmentBatchQueue
 
     public int PendingBatchCount => _batches.Count;
 
-    public int Enqueue(SpeakerChannel channel, float[] audio)
+    public int Enqueue(SpeakerChannel channel, float[] audio) =>
+        Enqueue(channel, audio, Environment.TickCount64);
+
+    public int Enqueue(SpeakerChannel channel, float[] audio, long enqueuedAtTicks)
     {
         ArgumentNullException.ThrowIfNull(audio);
         if (audio.Length == 0)
@@ -58,9 +61,26 @@ public sealed class SttSegmentBatchQueue
             }
         }
 
-        var batch = new PendingBatch(channel, audio);
+        var batch = new PendingBatch(channel, audio, enqueuedAtTicks);
         _batches.AddLast(batch);
         return _batches.Count;
+    }
+
+    public bool TryPeekHead(out SpeakerChannel channel, out int totalSamples, out long firstEnqueuedTicks)
+    {
+        if (_batches.First is null)
+        {
+            channel = default;
+            totalSamples = 0;
+            firstEnqueuedTicks = 0;
+            return false;
+        }
+
+        var first = _batches.First.Value;
+        channel = first.Channel;
+        totalSamples = first.TotalSamples;
+        firstEnqueuedTicks = first.EnqueuedAtTicks;
+        return true;
     }
 
     public bool TryDequeue(out SttSegmentBatch batch)
@@ -118,16 +138,18 @@ public sealed class SttSegmentBatchQueue
 
     private sealed class PendingBatch
     {
-        public PendingBatch(SpeakerChannel channel, float[] firstChunk)
+        public PendingBatch(SpeakerChannel channel, float[] firstChunk, long enqueuedAtTicks)
         {
             Channel = channel;
             Chunks = new List<float[]>(2) { firstChunk };
             TotalSamples = firstChunk.Length;
+            EnqueuedAtTicks = enqueuedAtTicks;
         }
 
         public SpeakerChannel Channel { get; }
         public List<float[]> Chunks { get; }
         public int TotalSamples { get; set; }
+        public long EnqueuedAtTicks { get; }
     }
 }
 

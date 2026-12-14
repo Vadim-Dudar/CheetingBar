@@ -295,7 +295,7 @@ public sealed class BridgeAndOrchestratorTests
             Assert.Single(fakeOpenRouter.SentAsks);
             var firstAsk = fakeOpenRouter.SentAsks[0];
             Assert.True(firstAsk.IsNewSession);
-            Assert.Contains("Операційні системи", firstAsk.Prompt);
+            Assert.Contains("Операційні системи", firstAsk.SystemPrompt);
             Assert.Contains("[Викладач]: Розкажи про процеси", firstAsk.Prompt);
             Assert.Contains("[Викладач]: та потоки в ОС.", firstAsk.Prompt);
 
@@ -624,7 +624,7 @@ public sealed class BridgeAndOrchestratorTests
             await orchestrator.AskNowAsync();
             Assert.Single(fakeGroq.SentAsks);
             Assert.True(fakeGroq.SentAsks[0].IsNewSession);
-            Assert.Contains("Алгоритми", fakeGroq.SentAsks[0].Prompt);
+            Assert.Contains("Алгоритми", fakeGroq.SentAsks[0].SystemPrompt);
             Assert.Contains("швидке сортування", fakeGroq.SentAsks[0].Prompt);
 
             // Switch back to OpenRouter and update reasoning effort -> reconfigures and clears chat
@@ -687,19 +687,19 @@ public sealed class BridgeAndOrchestratorTests
 
             Assert.Single(fakeOpenRouter.SentAsks);
             Assert.True(fakeOpenRouter.SentAsks[0].IsNewSession);
-            Assert.Contains("Захист курсової з PostgreSQL", fakeOpenRouter.SentAsks[0].Prompt);
-            Assert.Contains("B-Tree індекси, рівні ізоляції транзакцій", fakeOpenRouter.SentAsks[0].Prompt);
-            Assert.Contains("Без води, з точними термінами і коротким прикладом", fakeOpenRouter.SentAsks[0].Prompt);
+            Assert.Contains("Захист курсової з PostgreSQL", fakeOpenRouter.SentAsks[0].SystemPrompt);
+            Assert.Contains("B-Tree індекси, рівні ізоляції транзакцій", fakeOpenRouter.SentAsks[0].SystemPrompt);
+            Assert.Contains("Без води, з точними термінами і коротким прикладом", fakeOpenRouter.SentAsks[0].SystemPrompt);
 
-            // Update prep preferences -> next AskNowAsync starts a fresh turn carrying updated prep
+            // Update prep preferences -> next AskNowAsync carries updated prep ephemerally in SystemPrompt without wiping chat history
             var updated = orchestrator.Settings.Clone();
             updated.PrepTeacherPreferences = "Додавай приклади SQL-запитів";
             await orchestrator.UpdateSettingsAsync(updated);
 
             await orchestrator.AskNowAsync();
             Assert.Equal(2, fakeOpenRouter.SentAsks.Count);
-            Assert.True(fakeOpenRouter.SentAsks[1].IsNewSession);
-            Assert.Contains("Додавай приклади SQL-запитів", fakeOpenRouter.SentAsks[1].Prompt);
+            Assert.False(fakeOpenRouter.SentAsks[1].IsNewSession);
+            Assert.Contains("Додавай приклади SQL-запитів", fakeOpenRouter.SentAsks[1].SystemPrompt);
         }
         finally
         {
@@ -787,7 +787,7 @@ public sealed class BridgeAndOrchestratorTests
         public string ConfiguredApiKey { get; private set; } = string.Empty;
         public string ConfiguredModel { get; private set; } = AppSettings.DefaultOpenRouterLlmModel;
         public ReasoningEffortLevel ConfiguredEffort { get; private set; } = ReasoningEffortLevel.Auto;
-        public List<(string Prompt, bool IsNewSession)> SentAsks { get; } = new();
+        public List<(string Prompt, string? SystemPrompt, bool IsNewSession)> SentAsks { get; } = new();
 
         public BridgeStatus CurrentStatus { get; private set; } = new(
             BridgeConnectionState.Ready,
@@ -821,9 +821,18 @@ public sealed class BridgeAndOrchestratorTests
             return Task.CompletedTask;
         }
 
-        public Task<string> SendAskAsync(string prompt, bool isNewSession, CancellationToken ct = default)
+        public Task<string> SendAskAsync(string prompt, bool isNewSession, CancellationToken ct = default) =>
+            SendAskAsync(prompt, isNewSession, null, null, null, ct);
+
+        public Task<string> SendAskAsync(
+            string prompt,
+            bool isNewSession,
+            CapturedScreenImage? image,
+            string? systemPrompt,
+            string? historyPrompt,
+            CancellationToken ct = default)
         {
-            SentAsks.Add((prompt, isNewSession));
+            SentAsks.Add((prompt, systemPrompt, isNewSession));
             var id = $"or-{SentAsks.Count}";
             AnswerUpdated?.Invoke(new AnswerStreamUpdate(id, "Тестова відповідь OpenRouter", IsFinal: true, ElapsedMs: 80));
             return Task.FromResult(id);
@@ -848,7 +857,7 @@ public sealed class BridgeAndOrchestratorTests
         public string ConfiguredApiKey { get; private set; } = string.Empty;
         public string ConfiguredModel { get; private set; } = AppSettings.DefaultGroqLlmModel;
         public ReasoningEffortLevel ConfiguredEffort { get; private set; } = ReasoningEffortLevel.None;
-        public List<(string Prompt, bool IsNewSession)> SentAsks { get; } = new();
+        public List<(string Prompt, string? SystemPrompt, bool IsNewSession)> SentAsks { get; } = new();
 
         public BridgeStatus CurrentStatus { get; private set; } = new(
             BridgeConnectionState.Ready,
@@ -881,9 +890,18 @@ public sealed class BridgeAndOrchestratorTests
             return Task.CompletedTask;
         }
 
-        public Task<string> SendAskAsync(string prompt, bool isNewSession, CancellationToken ct = default)
+        public Task<string> SendAskAsync(string prompt, bool isNewSession, CancellationToken ct = default) =>
+            SendAskAsync(prompt, isNewSession, null, null, null, ct);
+
+        public Task<string> SendAskAsync(
+            string prompt,
+            bool isNewSession,
+            CapturedScreenImage? image,
+            string? systemPrompt,
+            string? historyPrompt,
+            CancellationToken ct = default)
         {
-            SentAsks.Add((prompt, isNewSession));
+            SentAsks.Add((prompt, systemPrompt, isNewSession));
             var id = $"groq-{SentAsks.Count}";
             AnswerUpdated?.Invoke(new AnswerStreamUpdate(id, "Тестова відповідь Groq", IsFinal: true, ElapsedMs: 30));
             return Task.FromResult(id);

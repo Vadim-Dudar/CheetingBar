@@ -24,6 +24,22 @@ public static class NativeMethods
     public const uint MOD_WIN = 0x0008;
     public const uint MOD_NOREPEAT = 0x4000;
 
+    public const uint EVENT_OBJECT_CREATE = 0x8000;
+    public const uint EVENT_OBJECT_SHOW = 0x8002;
+    public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+    public const int OBJID_WINDOW = 0;
+    public const int CHILDID_SELF = 0;
+    public const uint GA_ROOT = 2;
+
+    public delegate void WinEventDelegate(
+        IntPtr hWinEventHook,
+        uint eventType,
+        IntPtr hwnd,
+        int idObject,
+        int idChild,
+        uint dwEventThread,
+        uint dwmsEventTime);
+
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOZORDER = 0x0004;
@@ -69,6 +85,23 @@ public static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool DestroyIcon(IntPtr hIcon);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetWinEventHook(
+        uint eventMin,
+        uint eventMax,
+        IntPtr hmodWinEventProc,
+        WinEventDelegate lpfnWinEventProc,
+        uint idProcess,
+        uint idThread,
+        uint dwFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+
     public static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex)
     {
         return IntPtr.Size == 8
@@ -93,6 +126,15 @@ public static class NativeMethods
         ArgumentNullException.ThrowIfNull(window);
 
         var hwnd = new WindowInteropHelper(window).Handle;
+        return ApplyCaptureExclusionToHandle(hwnd, applyToolWindow: true);
+    }
+
+    /// <summary>
+    /// Excludes any top-level Win32 window handle (including WPF popups, ComboBox dropdowns,
+    /// ToolTips, ContextMenus, and WinForms tray menus) from screen capture / screen sharing.
+    /// </summary>
+    public static bool ApplyCaptureExclusionToHandle(IntPtr hwnd, bool applyToolWindow = false)
+    {
         if (hwnd == IntPtr.Zero)
         {
             return false;
@@ -100,11 +142,14 @@ public static class NativeMethods
 
         var affinityApplied = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
 
-        var currentStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
-        var updatedStyle = currentStyle | WS_EX_TOOLWINDOW;
-        SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(updatedStyle));
+        if (applyToolWindow)
+        {
+            var currentStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+            var updatedStyle = currentStyle | WS_EX_TOOLWINDOW;
+            SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(updatedStyle));
+            RefreshWindowFrame(hwnd);
+        }
 
-        RefreshWindowFrame(hwnd);
         return affinityApplied;
     }
 

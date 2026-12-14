@@ -21,10 +21,13 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
     private readonly PromptBuilder _promptBuilder = new();
     private readonly SemaphoreSlim _askGate = new(1, 1);
     private readonly SemaphoreSlim _providerGate = new(1, 1);
+    private readonly object _sessionLock = new();
 
     private ILlmBridge _activeBridge;
     private LlmProvider _currentProvider;
     private AnswerMode _currentMode;
+    private CancellationTokenSource _sessionCts = new();
+    private long _sessionId;
     private bool _hasSentInCurrentChat;
     private bool _disposed;
 
@@ -127,13 +130,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
             !string.Equals(previous.OpenRouterLlmModel, saved.OpenRouterLlmModel, StringComparison.Ordinal) ||
             previous.OpenRouterReasoningEffort != saved.OpenRouterReasoningEffort;
 
-        var prepChanged =
-            !string.Equals(previous.SessionContext, saved.SessionContext, StringComparison.Ordinal) ||
-            !string.Equals(previous.PrepExpectedQuestions, saved.PrepExpectedQuestions, StringComparison.Ordinal) ||
-            !string.Equals(previous.PrepTeacherPreferences, saved.PrepTeacherPreferences, StringComparison.Ordinal);
-
-        if (prepChanged ||
-            (_currentProvider == LlmProvider.Groq && groqLlmConfigChanged) ||
+        if ((_currentProvider == LlmProvider.Groq && groqLlmConfigChanged) ||
             (_currentProvider == LlmProvider.OpenRouter && openRouterConfigChanged))
         {
             _hasSentInCurrentChat = false;
@@ -218,122 +215,185 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
             return;
         }
 
+        long askSessionId;
+        CancellationTokenSource linkedCts;
+        lock (_sessionLock)
+        {
+            askSessionId = Volatile.Read(ref _sessionId);
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _sessionCts.Token);
+        }
+
         try
         {
-            try
+            using (linkedCts)
             {
-                await _audioPipeline.FlushPendingSpeechAsync(ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                ErrorOccurred?.Invoke($"Не вдалося дообробити поточну фразу: {ex.Message}");
-            }
+                CancellationToken linkedToken = linkedCts.Token;
 
-            var pending = _transcriptBuffer.GetPendingSinceLastSend();
-            IReadOnlyList<TranscriptEntry>? fallback = pending.Count == 0
-                ? _transcriptBuffer.GetRecent(FallbackRecentCount)
-                : null;
+                bool shouldCaptureScreen =
+                    CurrentMode == AnswerMode.Code &&
+                    Settings.CaptureScreenInCodeMode &&
+                    _screenCaptureService is not null;
 
-            bool hasTranscript = pending.Count > 0 || (fallback is not null && fallback.Count > 0);
-            bool shouldCaptureScreen =
-                CurrentMode == AnswerMode.Code &&
-                Settings.CaptureScreenInCodeMode &&
-                _screenCaptureService is not null;
+                Task flushTask = FlushPendingSpeechSafelyAsync(linkedToken);
+                CapturedScreenImage? directImage = null;
 
-            CapturedScreenImage? directImage = null;
-
-            if (shouldCaptureScreen)
-            {
-                try
+                if (shouldCaptureScreen)
                 {
-                    directImage = await _screenCaptureService!.CaptureActiveScreenAsync(ct).ConfigureAwait(false);
+                    Task<CapturedScreenImage?> captureTask = CaptureScreenSafelyAsync(linkedToken);
+                    await Task.WhenAll(flushTask, captureTask).ConfigureAwait(false);
+                    directImage = captureTask.Result;
                 }
-                catch (OperationCanceledException)
+                else
                 {
-                    throw;
+                    await flushTask.ConfigureAwait(false);
                 }
-                catch (Exception ex)
-                {
-                    ErrorOccurred?.Invoke($"Не вдалося захопити екран: {ex.Message}");
-                }
-            }
 
-            if (!hasTranscript && directImage is null)
-            {
-                var hint = Settings.HasActiveSttKey
-                    ? "Поки що немає розпізнаних реплік. Дочекайся фрази викладача або перевір звук."
-                    : "Розпізнавання ще не налаштоване: відкрий ⚙ Налаштування і встав Groq або OpenRouter API Key.";
-                ErrorOccurred?.Invoke(hint);
-                return;
-            }
-
-            var isFirstTurn = !_hasSentInCurrentChat;
-            var prompt = _promptBuilder.BuildPrompt(
-                pending,
-                CurrentMode,
-                isFirstTurn,
-                Settings.SessionContext,
-                fallback,
-                Settings.PrepExpectedQuestions,
-                Settings.PrepTeacherPreferences,
-                screenContext: null,
-                hasScreenImage: directImage is not null);
-
-            var bridge = _activeBridge;
-            IsStreaming = true;
-            try
-            {
-                await bridge.SendAskAsync(prompt, isFirstTurn, directImage, ct).ConfigureAwait(false);
-            }
-            catch (VisionNotSupportedException ex) when (directImage is not null)
-            {
-                if (!hasTranscript)
+                if (askSessionId != Volatile.Read(ref _sessionId))
                 {
                     IsStreaming = false;
-                    ErrorOccurred?.Invoke(ex.Message);
                     return;
                 }
 
-                ErrorOccurred?.Invoke($"Модель «{ex.Model}» не підтримує скріншоти — відповідаю лише за голосом. Обери [Vision] модель у ⚙.");
-                var textOnlyPrompt = _promptBuilder.BuildPrompt(
+                var pending = _transcriptBuffer.GetPendingSinceLastSend();
+                IReadOnlyList<TranscriptEntry>? fallback = pending.Count == 0
+                    ? _transcriptBuffer.GetRecent(FallbackRecentCount)
+                    : null;
+
+                bool hasTranscript = pending.Count > 0 || (fallback is not null && fallback.Count > 0);
+
+                if (!hasTranscript && directImage is null)
+                {
+                    var hint = Settings.HasActiveSttKey
+                        ? "Поки що немає розпізнаних реплік. Дочекайся фрази викладача або перевір звук."
+                        : "Розпізнавання ще не налаштоване: відкрий ⚙ Налаштування і встав Groq або OpenRouter API Key.";
+                    ErrorOccurred?.Invoke(hint);
+                    return;
+                }
+
+                var isFirstTurn = !_hasSentInCurrentChat;
+                var turn = _promptBuilder.BuildTurnPrompt(
                     pending,
                     CurrentMode,
-                    isFirstTurn,
                     Settings.SessionContext,
                     fallback,
                     Settings.PrepExpectedQuestions,
                     Settings.PrepTeacherPreferences,
                     screenContext: null,
-                    hasScreenImage: false);
+                    hasScreenImage: directImage is not null);
 
-                try
-                {
-                    await bridge.SendAskAsync(textOnlyPrompt, isFirstTurn, image: null, ct).ConfigureAwait(false);
-                }
-                catch (Exception retryEx)
+                if (askSessionId != Volatile.Read(ref _sessionId))
                 {
                     IsStreaming = false;
-                    ErrorOccurred?.Invoke(retryEx.Message);
                     return;
                 }
-            }
-            catch (Exception ex)
-            {
-                IsStreaming = false;
-                ErrorOccurred?.Invoke(ex.Message);
-                return;
-            }
 
-            if (pending.Count > 0)
-            {
-                _transcriptBuffer.MarkSentUpTo(pending[^1].Id);
-            }
+                var bridge = _activeBridge;
+                IsStreaming = true;
+                try
+                {
+                    await bridge.SendAskAsync(
+                        turn.UserPrompt,
+                        isFirstTurn,
+                        directImage,
+                        turn.SystemPrompt,
+                        turn.HistoryUserPrompt,
+                        linkedToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (askSessionId != Volatile.Read(ref _sessionId))
+                {
+                    IsStreaming = false;
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    IsStreaming = false;
+                    throw;
+                }
+                catch (VisionNotSupportedException ex) when (directImage is not null)
+                {
+                    if (askSessionId != Volatile.Read(ref _sessionId))
+                    {
+                        IsStreaming = false;
+                        return;
+                    }
 
-            _hasSentInCurrentChat = true;
+                    if (!hasTranscript)
+                    {
+                        IsStreaming = false;
+                        ErrorOccurred?.Invoke(ex.Message);
+                        return;
+                    }
+
+                    ErrorOccurred?.Invoke($"Модель «{ex.Model}» не підтримує скріншоти — відповідаю лише за голосом. Обери [Vision] модель у ⚙.");
+                    var textOnlyTurn = _promptBuilder.BuildTurnPrompt(
+                        pending,
+                        CurrentMode,
+                        Settings.SessionContext,
+                        fallback,
+                        Settings.PrepExpectedQuestions,
+                        Settings.PrepTeacherPreferences,
+                        screenContext: null,
+                        hasScreenImage: false);
+
+                    try
+                    {
+                        await bridge.SendAskAsync(
+                            textOnlyTurn.UserPrompt,
+                            isFirstTurn,
+                            image: null,
+                            textOnlyTurn.SystemPrompt,
+                            textOnlyTurn.HistoryUserPrompt,
+                            linkedToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (askSessionId != Volatile.Read(ref _sessionId))
+                    {
+                        IsStreaming = false;
+                        return;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        IsStreaming = false;
+                        throw;
+                    }
+                    catch (Exception retryEx)
+                    {
+                        IsStreaming = false;
+                        if (askSessionId == Volatile.Read(ref _sessionId))
+                        {
+                            ErrorOccurred?.Invoke(retryEx.Message);
+                        }
+
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    IsStreaming = false;
+                    if (askSessionId == Volatile.Read(ref _sessionId))
+                    {
+                        ErrorOccurred?.Invoke(ex.Message);
+                    }
+
+                    return;
+                }
+
+                if (askSessionId != Volatile.Read(ref _sessionId))
+                {
+                    IsStreaming = false;
+                    return;
+                }
+
+                if (pending.Count > 0)
+                {
+                    _transcriptBuffer.MarkSentUpTo(pending[^1].Id);
+                }
+
+                _hasSentInCurrentChat = true;
+            }
+        }
+        catch (OperationCanceledException) when (askSessionId != Volatile.Read(ref _sessionId))
+        {
+            IsStreaming = false;
         }
         finally
         {
@@ -345,25 +405,52 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
+        CancellationTokenSource oldCts;
+        lock (_sessionLock)
+        {
+            Interlocked.Increment(ref _sessionId);
+            oldCts = _sessionCts;
+            _sessionCts = new CancellationTokenSource();
+        }
+
+        try
+        {
+            oldCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignore if already disposed
+        }
+        finally
+        {
+            oldCts.Dispose();
+        }
+
+        _audioPipeline.ResetSession();
+
         _transcriptBuffer.Clear();
         _hasSentInCurrentChat = false;
         IsStreaming = false;
 
         AnswerUpdated?.Invoke(new AnswerStreamUpdate(string.Empty, string.Empty, IsFinal: true, ElapsedMs: 0));
 
-        var bridge = _activeBridge;
-        try
+        var activeBridge = _activeBridge;
+        var groqTask = TrySendNewChatAsync(_groqBridge, ct);
+        var openRouterTask = TrySendNewChatAsync(_openRouterBridge, ct);
+        await Task.WhenAll(groqTask, openRouterTask).ConfigureAwait(false);
+
+        var activeResult = ReferenceEquals(activeBridge, _groqBridge)
+            ? groqTask.Result
+            : openRouterTask.Result;
+
+        if (activeResult.Error is not null)
         {
-            var ok = await bridge.SendNewChatAsync(ct).ConfigureAwait(false);
-            if (!ok)
-            {
-                var providerName = GetProviderDisplayName(_currentProvider);
-                ErrorOccurred?.Invoke($"Буфер очищено, але не вдалося підтвердити відкриття нового чату в {providerName}.");
-            }
+            ErrorOccurred?.Invoke($"Буфер очищено, але виникла помилка нового чату: {activeResult.Error.Message}");
         }
-        catch (Exception ex)
+        else if (!activeResult.Ok)
         {
-            ErrorOccurred?.Invoke($"Буфер очищено, але виникла помилка нового чату: {ex.Message}");
+            var providerName = GetProviderDisplayName(_currentProvider);
+            ErrorOccurred?.Invoke($"Буфер очищено, але не вдалося підтвердити відкриття нового чату в {providerName}.");
         }
     }
 
@@ -449,6 +536,26 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
 
         _disposed = true;
 
+        CancellationTokenSource? sessionCtsToDispose;
+        lock (_sessionLock)
+        {
+            Interlocked.Increment(ref _sessionId);
+            sessionCtsToDispose = _sessionCts;
+        }
+
+        try
+        {
+            sessionCtsToDispose?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignore
+        }
+        finally
+        {
+            sessionCtsToDispose?.Dispose();
+        }
+
         _audioPipeline.UtteranceTranscribed -= OnUtteranceTranscribed;
         _audioPipeline.StatusChanged -= OnAudioStatusChanged;
         _audioPipeline.ErrorOccurred -= OnAudioErrorOccurred;
@@ -481,6 +588,52 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
 
         _askGate.Dispose();
         _providerGate.Dispose();
+    }
+
+    private async Task FlushPendingSpeechSafelyAsync(CancellationToken ct)
+    {
+        try
+        {
+            await _audioPipeline.FlushPendingSpeechAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            ErrorOccurred?.Invoke($"Не вдалося дообробити поточну фразу: {ex.Message}");
+        }
+    }
+
+    private async Task<CapturedScreenImage?> CaptureScreenSafelyAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await _screenCaptureService!.CaptureActiveScreenAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            ErrorOccurred?.Invoke($"Не вдалося захопити екран: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static async Task<(bool Ok, Exception? Error)> TrySendNewChatAsync(ILlmBridge bridge, CancellationToken ct)
+    {
+        try
+        {
+            bool ok = await bridge.SendNewChatAsync(ct).ConfigureAwait(false);
+            return (ok, null);
+        }
+        catch (Exception ex)
+        {
+            return (false, ex);
+        }
     }
 
     private void ConfigureCloudBridges(AppSettings settings)

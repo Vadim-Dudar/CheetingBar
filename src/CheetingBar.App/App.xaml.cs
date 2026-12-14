@@ -26,6 +26,7 @@ public partial class App : Application
     private VoicePrepWindow? _voicePrepWindow;
     private GlobalHotkeyManager? _hotkeyManager;
     private TrayIconService? _trayIconService;
+    private CaptureExclusionGuard? _captureExclusionGuard;
     private bool _isShuttingDown;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -33,6 +34,9 @@ public partial class App : Application
         base.OnStartup(e);
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
+
+        // Protect all process-owned top-level popups/menus from screen capture before any UI is created.
+        _captureExclusionGuard = new CaptureExclusionGuard();
 
         // Wire concrete Core services (Pure Cloud API Edition)
         ISettingsStore settingsStore = new SettingsStore();
@@ -357,6 +361,15 @@ public partial class App : Application
         try
         {
             _voicePrepService?.Dispose();
+        }
+        catch
+        {
+            // Ignore shutdown errors.
+        }
+
+        try
+        {
+            _captureExclusionGuard?.Dispose();
         }
         catch
         {

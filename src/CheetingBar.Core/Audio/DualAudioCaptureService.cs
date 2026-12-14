@@ -18,6 +18,8 @@ namespace CheetingBar.Core.Audio;
 public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
 {
     public static readonly TimeSpan MinSttRequestInterval = TimeSpan.FromMilliseconds(3_000);
+    public const int DefaultAdaptiveCoalesceTargetSamples = 160_000; // 10.0 s at 16 kHz (Groq 10 s minimum billing)
+    public static readonly TimeSpan DefaultAdaptiveCoalesceMaxWait = TimeSpan.FromMilliseconds(5_500);
 
     /// <summary>
     /// Live VAD segmentation tuned with 2x longer pause/idle/max-chunk windows
@@ -47,6 +49,7 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
     private readonly ICloudSttClient _openRouterClient;
     private readonly bool _ownsSttClients;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
+    private readonly object _sttCtsLock = new();
 
     private WasapiLoopbackCapture? _loopbackCapture;
     private WasapiCapture? _microphoneCapture;
@@ -62,10 +65,12 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
 
     private Channel<TranscriptionWorkItem>? _workChannel;
     private CancellationTokenSource? _runCts;
+    private CancellationTokenSource? _activeSttCts;
     private Task? _workerTask;
     private Task? _idleTimerTask;
 
     private AppSettings _activeSettings = new();
+    private long _sessionId;
     private long _lastSystemAudioActiveTicks = long.MinValue / 2;
     private int _inFlightSttItems;
     private string? _lastMicrophoneDeviceId;
@@ -74,6 +79,10 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
     private volatile bool _isRunning;
     private volatile bool _isPaused;
     private bool _disposed;
+
+    internal int AdaptiveCoalesceTargetSamples { get; set; } = DefaultAdaptiveCoalesceTargetSamples;
+    internal TimeSpan AdaptiveCoalesceMaxWait { get; set; } = DefaultAdaptiveCoalesceMaxWait;
+    internal TimeSpan? MinRequestIntervalOverride { get; set; }
 
     public DualAudioCaptureService(
         ICloudSttClient? groqClient = null,
@@ -256,6 +265,38 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
         _suppressMicDuringSystemAudio = suppress;
     }
 
+    public void ResetSession()
+    {
+        long nextSession = Interlocked.Increment(ref _sessionId);
+
+        CancellationTokenSource? ctsToCancel;
+        lock (_sttCtsLock)
+        {
+            ctsToCancel = _activeSttCts;
+        }
+
+        if (ctsToCancel is not null)
+        {
+            try
+            {
+                ctsToCancel.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already completed and disposed by TranscribeBatchAsync
+            }
+        }
+
+        _teacherAccumulator?.Reset();
+        _userAccumulator?.Reset();
+        _teacherResampler?.Reset();
+        _userResampler?.Reset();
+        _teacherVad?.Reset();
+        _userVad?.Reset();
+
+        _workChannel?.Writer.TryWrite(TranscriptionWorkItem.CreateSessionReset(nextSession));
+    }
+
     public async Task FlushPendingSpeechAsync(CancellationToken ct = default)
     {
         if (!_isRunning || _isPaused)
@@ -269,18 +310,20 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
             return;
         }
 
+        long sessionId = Volatile.Read(ref _sessionId);
+
         float[]? teacherTail = _teacherAccumulator?.ForceFlush();
         bool enqueuedAny = false;
         if (teacherTail is { Length: > 0 })
         {
-            EnqueueSegment(channel, SpeakerChannel.Teacher, teacherTail, isForced: true);
+            EnqueueSegment(channel, SpeakerChannel.Teacher, teacherTail, isForced: true, sessionId);
             enqueuedAny = true;
         }
 
         float[]? userTail = _microphoneEnabled ? _userAccumulator?.ForceFlush() : null;
         if (userTail is { Length: > 0 })
         {
-            EnqueueSegment(channel, SpeakerChannel.User, userTail, isForced: true);
+            EnqueueSegment(channel, SpeakerChannel.User, userTail, isForced: true, sessionId);
             enqueuedAny = true;
         }
 
@@ -292,7 +335,7 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
         }
 
         var barrier = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!channel.Writer.TryWrite(TranscriptionWorkItem.CreateBarrier(barrier)))
+        if (!channel.Writer.TryWrite(TranscriptionWorkItem.CreateBarrier(barrier, sessionId)))
         {
             return;
         }
@@ -583,21 +626,27 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
         var batchQueue = new SttSegmentBatchQueue();
         var pendingBarriers = new List<TaskCompletionSource<bool>>();
         long lastSendTicks = long.MinValue / 2;
-        long minIntervalMs = (long)MinSttRequestInterval.TotalMilliseconds;
+        long workerSessionId = Volatile.Read(ref _sessionId);
 
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                DrainAvailableWorkItems(reader, batchQueue, pendingBarriers);
+                DrainAvailableWorkItems(reader, batchQueue, pendingBarriers, ref workerSessionId);
 
-                // AskNow / FlushPendingSpeechAsync bypasses pacing immediately so LLM answers stay instant.
+                // AskNow / FlushPendingSpeechAsync bypasses pacing & coalescing immediately so LLM answers stay instant.
                 if (pendingBarriers.Count > 0)
                 {
                     while (batchQueue.TryDequeue(out var forcedBatch))
                     {
+                        if (Volatile.Read(ref _sessionId) != workerSessionId)
+                        {
+                            Interlocked.Add(ref _inFlightSttItems, -forcedBatch.SourceSegmentCount);
+                            break;
+                        }
+
                         lastSendTicks = Environment.TickCount64;
-                        bool keepRunning = await TranscribeBatchAsync(forcedBatch, sttClient, settingsSnapshot, ct)
+                        bool keepRunning = await TranscribeBatchAsync(forcedBatch, workerSessionId, sttClient, settingsSnapshot, ct)
                             .ConfigureAwait(false);
                         if (!keepRunning)
                         {
@@ -605,21 +654,36 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
                         }
                     }
 
-                    CompleteBarriers(pendingBarriers, result: true);
+                    bool sessionStillValid = Volatile.Read(ref _sessionId) == workerSessionId;
+                    CompleteBarriers(pendingBarriers, result: sessionStillValid);
                     continue;
                 }
 
-                if (batchQueue.HasPending)
+                if (batchQueue.TryPeekHead(out _, out int totalSamples, out long firstEnqueuedTicks))
                 {
-                    long elapsedMs = Environment.TickCount64 - lastSendTicks;
-                    long remainingMs = minIntervalMs - elapsedMs;
+                    long minIntervalMs = Math.Max(0, (long)(MinRequestIntervalOverride ?? MinSttRequestInterval).TotalMilliseconds);
+                    int targetSamples = Math.Max(0, AdaptiveCoalesceTargetSamples);
+                    long maxHoldMs = Math.Max(0, (long)AdaptiveCoalesceMaxWait.TotalMilliseconds);
 
-                    if (remainingMs <= 0)
+                    long nowTicks = Environment.TickCount64;
+                    long remainingPaceMs = Math.Max(0, minIntervalMs - (nowTicks - lastSendTicks));
+                    long remainingCoalesceMs = (batchQueue.PendingBatchCount > 1 || totalSamples >= targetSamples)
+                        ? 0
+                        : Math.Max(0, maxHoldMs - (nowTicks - firstEnqueuedTicks));
+                    long waitMs = Math.Max(remainingPaceMs, remainingCoalesceMs);
+
+                    if (waitMs <= 0)
                     {
                         if (batchQueue.TryDequeue(out var readyBatch))
                         {
+                            if (Volatile.Read(ref _sessionId) != workerSessionId)
+                            {
+                                Interlocked.Add(ref _inFlightSttItems, -readyBatch.SourceSegmentCount);
+                                continue;
+                            }
+
                             lastSendTicks = Environment.TickCount64;
-                            bool keepRunning = await TranscribeBatchAsync(readyBatch, sttClient, settingsSnapshot, ct)
+                            bool keepRunning = await TranscribeBatchAsync(readyBatch, workerSessionId, sttClient, settingsSnapshot, ct)
                                 .ConfigureAwait(false);
                             if (!keepRunning)
                             {
@@ -630,12 +694,12 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
                         continue;
                     }
 
-                    // Coalescing window: wait for either new segments/barriers OR the remaining pacing interval.
-                    using var paceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    paceCts.CancelAfter((int)Math.Min(remainingMs, int.MaxValue));
+                    // Adaptive coalescing + pacing window: wait for new segments, speaker switch, AskNow barriers, or timeout.
+                    using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    waitCts.CancelAfter((int)Math.Min(waitMs, int.MaxValue));
                     try
                     {
-                        bool hasMore = await reader.WaitToReadAsync(paceCts.Token).ConfigureAwait(false);
+                        bool hasMore = await reader.WaitToReadAsync(waitCts.Token).ConfigureAwait(false);
                         if (!hasMore)
                         {
                             break;
@@ -643,7 +707,7 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
-                        // Pacing interval elapsed — loop will dequeue and transmit the coalesced batch.
+                        // Coalescing/pacing interval elapsed — loop will re-check and transmit if ready.
                     }
 
                     continue;
@@ -684,10 +748,54 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
     private void DrainAvailableWorkItems(
         ChannelReader<TranscriptionWorkItem> reader,
         SttSegmentBatchQueue batchQueue,
-        List<TaskCompletionSource<bool>> pendingBarriers)
+        List<TaskCompletionSource<bool>> pendingBarriers,
+        ref long workerSessionId)
     {
+        long currentSessionId = Volatile.Read(ref _sessionId);
+
         while (reader.TryRead(out TranscriptionWorkItem item))
         {
+            if (item.IsSessionReset)
+            {
+                if (item.SessionId > workerSessionId)
+                {
+                    workerSessionId = item.SessionId;
+                }
+
+                int dropped = batchQueue.Clear();
+                if (dropped > 0)
+                {
+                    Interlocked.Add(ref _inFlightSttItems, -dropped);
+                }
+
+                CompleteBarriers(pendingBarriers, result: false);
+                currentSessionId = Volatile.Read(ref _sessionId);
+                continue;
+            }
+
+            if (item.SessionId < currentSessionId)
+            {
+                if (item.Audio is not null)
+                {
+                    Interlocked.Decrement(ref _inFlightSttItems);
+                }
+
+                item.Barrier?.TrySetResult(false);
+                continue;
+            }
+
+            if (item.SessionId > workerSessionId)
+            {
+                int dropped = batchQueue.Clear();
+                if (dropped > 0)
+                {
+                    Interlocked.Add(ref _inFlightSttItems, -dropped);
+                }
+
+                CompleteBarriers(pendingBarriers, result: false);
+                workerSessionId = item.SessionId;
+            }
+
             if (item.Barrier is not null)
             {
                 pendingBarriers.Add(item.Barrier);
@@ -711,36 +819,88 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
 
             batchQueue.Enqueue(item.Channel, item.Audio);
         }
+
+        long latestSessionId = Volatile.Read(ref _sessionId);
+        if (workerSessionId < latestSessionId)
+        {
+            int dropped = batchQueue.Clear();
+            if (dropped > 0)
+            {
+                Interlocked.Add(ref _inFlightSttItems, -dropped);
+            }
+
+            CompleteBarriers(pendingBarriers, result: false);
+            workerSessionId = latestSessionId;
+        }
     }
 
     private async Task<bool> TranscribeBatchAsync(
         SttSegmentBatch batch,
+        long batchSessionId,
         ICloudSttClient sttClient,
         AppSettings settingsSnapshot,
         CancellationToken ct)
     {
         try
         {
-            byte[] wavBytes = Pcm16WavEncoder.Encode(batch.Audio);
-            string rawText = await sttClient
-                .TranscribeWavAsync(wavBytes, settingsSnapshot, ct)
-                .ConfigureAwait(false);
-
-            string cleaned = CleanTranscriptText(rawText);
-            if (!string.IsNullOrEmpty(cleaned) && !WhisperHallucinationFilter.IsLikelyHallucination(cleaned))
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            lock (_sttCtsLock)
             {
-                UtteranceTranscribed?.Invoke(batch.Channel, cleaned);
+                if (batchSessionId != Volatile.Read(ref _sessionId))
+                {
+                    return true;
+                }
+
+                _activeSttCts = linkedCts;
             }
 
-            return true;
+            try
+            {
+                byte[] wavBytes = Pcm16WavEncoder.Encode(batch.Audio);
+                string rawText = await sttClient
+                    .TranscribeWavAsync(wavBytes, settingsSnapshot, linkedCts.Token)
+                    .ConfigureAwait(false);
+
+                if (batchSessionId != Volatile.Read(ref _sessionId))
+                {
+                    return true;
+                }
+
+                string cleaned = CleanTranscriptText(rawText);
+                if (!string.IsNullOrEmpty(cleaned) && !WhisperHallucinationFilter.IsLikelyHallucination(cleaned))
+                {
+                    UtteranceTranscribed?.Invoke(batch.Channel, cleaned);
+                }
+
+                return true;
+            }
+            finally
+            {
+                lock (_sttCtsLock)
+                {
+                    if (ReferenceEquals(_activeSttCts, linkedCts))
+                    {
+                        _activeSttCts = null;
+                    }
+                }
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             return false;
         }
+        catch (OperationCanceledException)
+        {
+            // Session was reset — abort this in-flight STT request while keeping the worker alive.
+            return true;
+        }
         catch (Exception ex)
         {
-            ReportError(ex.Message);
+            if (batchSessionId == Volatile.Read(ref _sessionId))
+            {
+                ReportError(ex.Message);
+            }
+
             return true;
         }
         finally
@@ -859,14 +1019,25 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
         }
     }
 
+    internal void EnqueueSegmentForTesting(SpeakerChannel speaker, float[] audio, bool isForced = false)
+    {
+        Channel<TranscriptionWorkItem>? channel = _workChannel;
+        if (channel is not null)
+        {
+            EnqueueSegment(channel, speaker, audio, isForced);
+        }
+    }
+
     private void EnqueueSegment(
         Channel<TranscriptionWorkItem> channel,
         SpeakerChannel speaker,
         float[] audio,
-        bool isForced = false)
+        bool isForced = false,
+        long? sessionIdOverride = null)
     {
+        long sessionId = sessionIdOverride ?? Volatile.Read(ref _sessionId);
         Interlocked.Increment(ref _inFlightSttItems);
-        if (!channel.Writer.TryWrite(new TranscriptionWorkItem(speaker, audio, null, isForced)))
+        if (!channel.Writer.TryWrite(new TranscriptionWorkItem(speaker, audio, null, sessionId, isForced)))
         {
             Interlocked.Decrement(ref _inFlightSttItems);
         }
@@ -1014,9 +1185,14 @@ public sealed class DualAudioCaptureService : ISpeechTranscriptionPipeline
         SpeakerChannel Channel,
         float[]? Audio,
         TaskCompletionSource<bool>? Barrier,
-        bool IsForced = false)
+        long SessionId,
+        bool IsForced = false,
+        bool IsSessionReset = false)
     {
-        public static TranscriptionWorkItem CreateBarrier(TaskCompletionSource<bool> barrier) =>
-            new(SpeakerChannel.Teacher, null, barrier, IsForced: false);
+        public static TranscriptionWorkItem CreateBarrier(TaskCompletionSource<bool> barrier, long sessionId) =>
+            new(SpeakerChannel.Teacher, null, barrier, sessionId, IsForced: false, IsSessionReset: false);
+
+        public static TranscriptionWorkItem CreateSessionReset(long sessionId) =>
+            new(SpeakerChannel.Teacher, null, null, sessionId, IsForced: false, IsSessionReset: true);
     }
 }

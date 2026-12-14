@@ -173,8 +173,8 @@ public sealed class AdversarialLlmBridgeTests
         }
 
         Assert.Equal(turns, histories.Count);
-        Assert.All(histories, h => Assert.InRange(h.Length, 1, 25));
-        Assert.Equal("prompt-0", histories[^1][0]);
+        Assert.All(histories, h => Assert.InRange(h.Length, 1, 9));
+        Assert.Equal("prompt-25", histories[^1][0]);
         Assert.Equal("prompt-29", histories[^1][^1]);
 
         // history must stay as strict user/assistant pairs
@@ -411,8 +411,8 @@ public sealed class AdversarialLlmBridgeTests
             await bridge.SendAskAsync($"prompt-{i}", isNewSession: i == 0);
         }
 
-        Assert.All(histories, h => Assert.InRange(h.Length, 1, 25));
-        Assert.Equal("prompt-0", histories[^1][0]);
+        Assert.All(histories, h => Assert.InRange(h.Length, 1, 9));
+        Assert.Equal("prompt-25", histories[^1][0]);
         Assert.Equal("prompt-29", histories[^1][^1]);
     }
 }

@@ -13,7 +13,7 @@ Listens to live dialogue via dual-channel WASAPI audio and streams real-time ans
 <br />
 
 <a href="https://github.com/Vadim-Dudar/CheetingBar/releases/latest">
-  <img src="https://img.shields.io/badge/⬇_Download_CheetingBar_v1.1.0_(Windows_x64)-0284c7?style=for-the-badge&labelColor=0f172a" alt="Download CheetingBar v1.1.0" height="42" />
+  <img src="https://img.shields.io/badge/⬇_Download_CheetingBar_v1.2.0_(Windows_x64)-0284c7?style=for-the-badge&labelColor=0f172a" alt="Download CheetingBar v1.2.0" height="42" />
 </a>
 
 <sub>Built by <a href="https://github.com/Vadim-Dudar"><strong>Vadim Dudar (@Vadim-Dudar)</strong></a></sub>
@@ -128,7 +128,7 @@ dotnet test CheetingBar.slnx -c Release --no-build
 .\scripts\publish-release.ps1 -SignCertPath ".\cert.pfx" -SignCertPassword "<password>" -RequireSigned
 ```
 
-Artifacts are generated in `dist\CheetingBar-v1.1.0-win-x64\CheetingBar.App.exe`, `dist\CheetingBar-v1.1.0-win-x64.zip`, and `dist\SHA256SUMS.txt`.
+Artifacts are generated in `dist\CheetingBar-v1.2.0-win-x64\CheetingBar.App.exe`, `dist\CheetingBar-v1.2.0-win-x64.zip`, and `dist\SHA256SUMS.txt`.
 
 ---
 

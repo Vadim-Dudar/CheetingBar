@@ -31,6 +31,7 @@ public interface ISpeechTranscriptionPipeline : IAsyncDisposable
     void SetPaused(bool paused);
     void SetMicrophoneEnabled(bool enabled) { }
     void SetSuppressMicDuringSystemAudio(bool suppress) { }
+    void ResetSession() { }
     Task FlushPendingSpeechAsync(CancellationToken ct = default);
 }
 
@@ -51,6 +52,14 @@ public interface ILlmBridge : IAsyncDisposable
         bool isNewSession,
         CapturedScreenImage? image,
         CancellationToken ct = default) => SendAskAsync(prompt, isNewSession, ct);
+
+    Task<string> SendAskAsync(
+        string prompt,
+        bool isNewSession,
+        CapturedScreenImage? image,
+        string? systemPrompt,
+        string? historyPrompt,
+        CancellationToken ct = default) => SendAskAsync(prompt, isNewSession, image, ct);
 
     Task<bool> SendNewChatAsync(CancellationToken ct = default);
 }
