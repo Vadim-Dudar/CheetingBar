@@ -138,6 +138,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _prepSessionContextDraft = string.Empty;
     private string _prepExpectedQuestionsDraft = string.Empty;
     private string _prepTeacherPreferencesDraft = string.Empty;
+    private string _prepSttCustomTermsDraft = string.Empty;
 
     public MainViewModel(IAssistantOrchestrator orchestrator, Dispatcher dispatcher)
     {
@@ -148,6 +149,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         NewChatCommand = new AsyncRelayCommand(ExecuteNewChatAsync, onError: ex => ShowError(ex.Message));
         ToggleProviderCommand = new AsyncRelayCommand(ExecuteToggleProviderAsync, onError: ex => ShowError(ex.Message));
         TogglePrepPanelCommand = new RelayCommand(ExecuteTogglePrepPanel);
+        OpenVoicePrepCommand = new RelayCommand(() => OpenVoicePrepRequested?.Invoke());
         SavePrepCommand = new AsyncRelayCommand(ExecuteSavePrepAsync, onError: ex => ShowError(ex.Message));
         CancelPrepCommand = new RelayCommand(ExecuteCancelPrep);
         ClearPrepDraftCommand = new RelayCommand(ExecuteClearPrepDraft);
@@ -187,6 +189,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public event Action? OpenSettingsRequested;
 
+    public event Action? OpenVoicePrepRequested;
+
     public event Action? PrepPanelOpened;
 
     public event Action? HideOverlayRequested;
@@ -204,6 +208,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public AsyncRelayCommand ToggleProviderCommand { get; }
 
     public RelayCommand TogglePrepPanelCommand { get; }
+
+    public RelayCommand OpenVoicePrepCommand { get; }
 
     public AsyncRelayCommand SavePrepCommand { get; }
 
@@ -528,6 +534,25 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         set => SetProperty(ref _prepTeacherPreferencesDraft, value ?? string.Empty);
     }
 
+    public string PrepSttCustomTermsDraft
+    {
+        get => _prepSttCustomTermsDraft;
+        set => SetProperty(ref _prepSttCustomTermsDraft, value ?? string.Empty);
+    }
+
+    public void ApplyVoicePrepSynthesis(VoicePrepSynthesis synthesis)
+    {
+        ArgumentNullException.ThrowIfNull(synthesis);
+
+        RunOnUi(() =>
+        {
+            PrepSessionContextDraft = synthesis.SessionContext ?? string.Empty;
+            PrepExpectedQuestionsDraft = synthesis.PrepExpectedQuestions ?? string.Empty;
+            PrepTeacherPreferencesDraft = synthesis.PrepTeacherPreferences ?? string.Empty;
+            PrepSttCustomTermsDraft = synthesis.SttCustomTerms ?? string.Empty;
+        });
+    }
+
     public void OpenPrepPanel()
     {
         RunOnUi(() =>
@@ -695,6 +720,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         updated.SessionContext = PrepSessionContextDraft.Trim();
         updated.PrepExpectedQuestions = PrepExpectedQuestionsDraft.Trim();
         updated.PrepTeacherPreferences = PrepTeacherPreferencesDraft.Trim();
+        updated.SttCustomTerms = PrepSttCustomTermsDraft.Trim();
 
         try
         {
@@ -733,6 +759,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             PrepSessionContextDraft = string.Empty;
             PrepExpectedQuestionsDraft = string.Empty;
             PrepTeacherPreferencesDraft = string.Empty;
+            PrepSttCustomTermsDraft = string.Empty;
         });
     }
 
@@ -741,6 +768,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         PrepSessionContextDraft = settings.SessionContext ?? string.Empty;
         PrepExpectedQuestionsDraft = settings.PrepExpectedQuestions ?? string.Empty;
         PrepTeacherPreferencesDraft = settings.PrepTeacherPreferences ?? string.Empty;
+        PrepSttCustomTermsDraft = settings.SttCustomTerms ?? string.Empty;
     }
 
     private async Task ExecuteNewChatAsync()
@@ -996,7 +1024,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 - `{ask}` — **Відповісти зараз** *(центр із тактильною точкою)*
                 - `{up}` / `{down}` — **Прокрутка тексту** вгору / вниз без втрати фокусу
                 - `{pause}` — **Пауза / Продовжити** прослуховування
-                - `{mode}` — **Змінити режим** (`Коротко` / `Детально` / `Код`)
+                - `{mode}` — **Змінити режим** (`Коротко` / `Детально` / `Код` — у режимі `Код` робить скріншот екрана для `[Vision]`-моделі)
                 - `{hide}` — **Показати / Сховати** суфлер
                 - `{click}` — **Click-Through** (кліки проходять крізь вікно)
                 - `{reset}` — **Новий чат** (очистити контекст і почати заново)

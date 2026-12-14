@@ -83,7 +83,7 @@ public sealed class OpenRouterSttClient : ICloudSttClient, IDisposable
                 .ConfigureAwait(false);
         }
 
-        return await TranscribeViaAudioChatAsync(apiKey, model, base64Wav, language, ct)
+        return await TranscribeViaAudioChatAsync(apiKey, model, base64Wav, language, settings, ct)
             .ConfigureAwait(false);
     }
 
@@ -134,12 +134,19 @@ public sealed class OpenRouterSttClient : ICloudSttClient, IDisposable
         string model,
         string base64Wav,
         string language,
+        AppSettings settings,
         CancellationToken ct)
     {
         var basePrompt = string.Equals(language, AppSettings.EnglishSttLanguage, StringComparison.OrdinalIgnoreCase)
             ? TranscribeEnglishOnlyPrompt
             : TranscribeUkrainianAndEnglishPrompt;
         var prompt = $"{basePrompt} Primary language hint: {language}.";
+
+        var customTerms = GroqWhisperSttClient.ParseCustomTerms(settings.SttCustomTerms);
+        if (customTerms.Count > 0)
+        {
+            prompt = $"{prompt} Important domain terms/names to spell accurately: {string.Join(", ", customTerms)}.";
+        }
 
         var payload = new
         {

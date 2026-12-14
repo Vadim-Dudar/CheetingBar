@@ -1,3 +1,4 @@
+using CheetingBar.Core.Bridge;
 using CheetingBar.Core.Interfaces;
 using CheetingBar.Core.Models;
 using CheetingBar.Core.Transcript;
@@ -15,6 +16,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
     private readonly IOpenRouterBridge _openRouterBridge;
     private readonly ISettingsStore _settingsStore;
     private readonly IOpenRouterModelCatalogService _modelCatalog;
+    private readonly IScreenCaptureService? _screenCaptureService;
     private readonly TranscriptBuffer _transcriptBuffer = new(maxEntries: 300, maxAge: TimeSpan.FromMinutes(15));
     private readonly PromptBuilder _promptBuilder = new();
     private readonly SemaphoreSlim _askGate = new(1, 1);
@@ -63,13 +65,15 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         IGroqLlmBridge groqBridge,
         IOpenRouterBridge openRouterBridge,
         ISettingsStore settingsStore,
-        IOpenRouterModelCatalogService modelCatalog)
+        IOpenRouterModelCatalogService modelCatalog,
+        IScreenCaptureService? screenCaptureService = null)
     {
         _audioPipeline = audioPipeline ?? throw new ArgumentNullException(nameof(audioPipeline));
         _groqBridge = groqBridge ?? throw new ArgumentNullException(nameof(groqBridge));
         _openRouterBridge = openRouterBridge ?? throw new ArgumentNullException(nameof(openRouterBridge));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _modelCatalog = modelCatalog ?? throw new ArgumentNullException(nameof(modelCatalog));
+        _screenCaptureService = screenCaptureService;
 
         Settings = _settingsStore.Load();
         _currentMode = Settings.DefaultAnswerMode;
@@ -142,7 +146,8 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
             !string.Equals(previous.OpenRouterApiKey, saved.OpenRouterApiKey, StringComparison.Ordinal) ||
             !string.Equals(previous.OpenRouterSttModel, saved.OpenRouterSttModel, StringComparison.Ordinal) ||
             previous.OpenRouterSttUsesTranscriptionEndpoint != saved.OpenRouterSttUsesTranscriptionEndpoint ||
-            !string.Equals(previous.SttLanguage, saved.SttLanguage, StringComparison.OrdinalIgnoreCase);
+            !string.Equals(previous.SttLanguage, saved.SttLanguage, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(previous.SttCustomTerms, saved.SttCustomTerms, StringComparison.Ordinal);
 
         var needsAudioRestart =
             sttConfigChanged ||
@@ -233,7 +238,31 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
                 ? _transcriptBuffer.GetRecent(FallbackRecentCount)
                 : null;
 
-            if (pending.Count == 0 && (fallback is null || fallback.Count == 0))
+            bool hasTranscript = pending.Count > 0 || (fallback is not null && fallback.Count > 0);
+            bool shouldCaptureScreen =
+                CurrentMode == AnswerMode.Code &&
+                Settings.CaptureScreenInCodeMode &&
+                _screenCaptureService is not null;
+
+            CapturedScreenImage? directImage = null;
+
+            if (shouldCaptureScreen)
+            {
+                try
+                {
+                    directImage = await _screenCaptureService!.CaptureActiveScreenAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    ErrorOccurred?.Invoke($"Не вдалося захопити екран: {ex.Message}");
+                }
+            }
+
+            if (!hasTranscript && directImage is null)
             {
                 var hint = Settings.HasActiveSttKey
                     ? "Поки що немає розпізнаних реплік. Дочекайся фрази викладача або перевір звук."
@@ -250,13 +279,47 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
                 Settings.SessionContext,
                 fallback,
                 Settings.PrepExpectedQuestions,
-                Settings.PrepTeacherPreferences);
+                Settings.PrepTeacherPreferences,
+                screenContext: null,
+                hasScreenImage: directImage is not null);
 
             var bridge = _activeBridge;
             IsStreaming = true;
             try
             {
-                await bridge.SendAskAsync(prompt, isFirstTurn, ct).ConfigureAwait(false);
+                await bridge.SendAskAsync(prompt, isFirstTurn, directImage, ct).ConfigureAwait(false);
+            }
+            catch (VisionNotSupportedException ex) when (directImage is not null)
+            {
+                if (!hasTranscript)
+                {
+                    IsStreaming = false;
+                    ErrorOccurred?.Invoke(ex.Message);
+                    return;
+                }
+
+                ErrorOccurred?.Invoke($"Модель «{ex.Model}» не підтримує скріншоти — відповідаю лише за голосом. Обери [Vision] модель у ⚙.");
+                var textOnlyPrompt = _promptBuilder.BuildPrompt(
+                    pending,
+                    CurrentMode,
+                    isFirstTurn,
+                    Settings.SessionContext,
+                    fallback,
+                    Settings.PrepExpectedQuestions,
+                    Settings.PrepTeacherPreferences,
+                    screenContext: null,
+                    hasScreenImage: false);
+
+                try
+                {
+                    await bridge.SendAskAsync(textOnlyPrompt, isFirstTurn, image: null, ct).ConfigureAwait(false);
+                }
+                catch (Exception retryEx)
+                {
+                    IsStreaming = false;
+                    ErrorOccurred?.Invoke(retryEx.Message);
+                    return;
+                }
             }
             catch (Exception ex)
             {

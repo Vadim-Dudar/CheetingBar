@@ -18,6 +18,7 @@ public sealed class OpenRouterModelCatalogService : IOpenRouterModelCatalogServi
     public const string OpenRouterTranscriptionModelsEndpoint = "https://openrouter.ai/api/v1/models?output_modalities=transcription";
     public const string OpenRouterAuthKeyEndpoint = "https://openrouter.ai/api/v1/auth/key";
     public const string GroqModelsEndpoint = "https://api.groq.com/openai/v1/models";
+    public const int MinGroqChatContextWindow = 16_000;
 
     private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(10);
 
@@ -194,11 +195,17 @@ public sealed class OpenRouterModelCatalogService : IOpenRouterModelCatalogServi
                 ? ctxProp.GetInt32()
                 : 0;
 
+            if (contextWindow > 0 && contextWindow < MinGroqChatContextWindow)
+            {
+                continue;
+            }
+
             result.Add(new GroqModelInfo(
                 Id: id,
                 OwnedBy: ownedBy,
                 ContextWindow: contextWindow,
-                SupportsReasoning: GroqLlmBridge.IsKnownReasoningModel(id)));
+                SupportsReasoning: GroqLlmBridge.IsKnownReasoningModel(id),
+                SupportsVision: GroqLlmBridge.IsKnownVisionModel(id)));
         }
 
         return result
@@ -217,8 +224,8 @@ public sealed class OpenRouterModelCatalogService : IOpenRouterModelCatalogServi
         new("openai/gpt-oss-120b", "OpenAI", 131_072, SupportsReasoning: true),
         new("openai/gpt-oss-20b", "OpenAI", 131_072, SupportsReasoning: true),
         new("qwen/qwen3-32b", "Alibaba Cloud", 131_072, SupportsReasoning: true),
-        new("meta-llama/llama-4-scout-17b-16e-instruct", "Meta", 131_072, SupportsReasoning: false),
-        new("meta-llama/llama-4-maverick-17b-128e-instruct", "Meta", 131_072, SupportsReasoning: false)
+        new("meta-llama/llama-4-scout-17b-16e-instruct", "Meta", 131_072, SupportsReasoning: false, SupportsVision: true),
+        new("meta-llama/llama-4-maverick-17b-128e-instruct", "Meta", 131_072, SupportsReasoning: false, SupportsVision: true)
     ];
 
     private static bool IsNonChatGroqModel(string modelId) =>
@@ -328,7 +335,7 @@ public sealed class OpenRouterModelCatalogService : IOpenRouterModelCatalogServi
 
             var whisperCount = CountWhisperModels(body);
             var details = whisperCount > 0
-                ? $"Знайдено Whisper-моделей: {whisperCount} (whisper-large-v3-turbo готовий)."
+                ? $"Знайдено Whisper-моделей: {whisperCount} (whisper-large-v3 готовий)."
                 : "Підключення успішне, API відповідає.";
 
             return new ApiConnectionCheckResult(
@@ -435,6 +442,7 @@ public sealed class OpenRouterModelCatalogService : IOpenRouterModelCatalogServi
             bool supportsTextOutput = false;
             bool hasNonTextOutputModality = false;
             bool supportsAudioInput = isFromTranscriptionQuery;
+            bool supportsVision = false;
             bool isTranscriptionEndpoint = isFromTranscriptionQuery;
 
             if (item.TryGetProperty("architecture", out var arch) && arch.ValueKind == JsonValueKind.Object)
@@ -462,6 +470,10 @@ public sealed class OpenRouterModelCatalogService : IOpenRouterModelCatalogServi
                         else if (string.Equals(modName, "audio", StringComparison.OrdinalIgnoreCase))
                         {
                             supportsAudioInput = true;
+                        }
+                        else if (string.Equals(modName, "image", StringComparison.OrdinalIgnoreCase))
+                        {
+                            supportsVision = true;
                         }
                     }
                 }
@@ -519,6 +531,10 @@ public sealed class OpenRouterModelCatalogService : IOpenRouterModelCatalogServi
                                 {
                                     supportsAudioInput = true;
                                 }
+                                if (inTokens.Any(t => string.Equals(t, "image", StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    supportsVision = true;
+                                }
                             }
                         }
 
@@ -563,7 +579,8 @@ public sealed class OpenRouterModelCatalogService : IOpenRouterModelCatalogServi
                 CompletionPricePerMillion: completionPricePerToken * 1_000_000m,
                 SupportsTextInput: supportsTextInput,
                 SupportsTextOutput: supportsTextOutput,
-                HasNonTextOutputModality: hasNonTextOutputModality));
+                HasNonTextOutputModality: hasNonTextOutputModality,
+                SupportsVision: supportsVision));
         }
 
         return result;
@@ -645,10 +662,10 @@ public sealed class OpenRouterModelCatalogService : IOpenRouterModelCatalogServi
         var fallbackLlm = new List<OpenRouterModelInfo>
         {
             new(AppSettings.DefaultOpenRouterLlmModel, "Auto Free Router (автовибір безкоштовної)", true, true, false, false),
-            new("google/gemma-4-31b-it:free", "Google: Gemma 4 31B", true, false, false, false, 262_144),
+            new("google/gemma-4-31b-it:free", "Google: Gemma 4 31B", true, false, false, false, 262_144, SupportsVision: true),
             new("nvidia/nemotron-3-ultra-550b-a55b:free", "NVIDIA: Nemotron 3 Ultra 550B", true, true, false, false, 262_144),
             new("nvidia/nemotron-3.5-lightning:free", "NVIDIA: Nemotron 3.5 Lightning", true, true, false, false, 262_144),
-            new("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "NVIDIA: Nemotron 3 Nano Omni 30B", true, true, true, false, 262_144)
+            new("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "NVIDIA: Nemotron 3 Nano Omni 30B", true, true, true, false, 262_144, SupportsVision: true)
         };
 
         var fallbackStt = new List<OpenRouterModelInfo>

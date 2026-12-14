@@ -490,12 +490,13 @@ public sealed class AdversarialSttAndCatalogTests
         string json = """
         {
           "data": [
-            { "id": "zzz-model", "owned_by": "Z", "context_window": 1000 },
+            { "id": "zzz-model", "owned_by": "Z", "context_window": 32768 },
+            { "id": "tiny-context-8k", "owned_by": "Meta", "context_window": 8192 },
             { "id": "qwen/qwen3-32b", "owned_by": "Alibaba Cloud", "context_window": 131072 },
             { "id": "openai/gpt-oss-120b", "owned_by": "OpenAI", "context_window": 131072 },
             { "id": "llama-3.1-8b-instant", "owned_by": "Meta", "context_window": 131072 },
             { "id": "llama-3.3-70b-versatile", "owned_by": "Meta", "context_window": 131072 },
-            { "id": "aaa-model", "owned_by": "", "context_window": 1 },
+            { "id": "aaa-model", "owned_by": "", "context_window": 16000 },
             { "id": "whisper-large-v3", "active": true },
             { "id": "llama-guard-4-12b", "active": true },
             { "id": "tts-1", "active": true },

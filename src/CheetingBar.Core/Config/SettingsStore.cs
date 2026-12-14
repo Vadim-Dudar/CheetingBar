@@ -88,20 +88,26 @@ public sealed class SettingsStore : ISettingsStore
                     normalized.PrepTeacherPreferences,
                     out var teacherPreferences,
                     out var prefsWasEncrypted);
+                bool sttTermsOk = WindowsSecretProtector.TryUnprotectText(
+                    normalized.SttCustomTerms,
+                    out var sttCustomTerms,
+                    out var sttTermsWasEncrypted);
 
                 normalized.OpenRouterApiKey = openRouterKey;
                 normalized.GroqApiKey = groqKey;
                 normalized.SessionContext = sessionContext;
                 normalized.PrepExpectedQuestions = expectedQuestions;
                 normalized.PrepTeacherPreferences = teacherPreferences;
+                normalized.SttCustomTerms = sttCustomTerms;
 
-                bool hasDecryptFailure = !openRouterOk || !groqOk || !contextOk || !questionsOk || !prefsOk;
+                bool hasDecryptFailure = !openRouterOk || !groqOk || !contextOk || !questionsOk || !prefsOk || !sttTermsOk;
                 bool hasLegacyPlaintext =
                     (!string.IsNullOrWhiteSpace(openRouterKey) && !openRouterWasEncrypted) ||
                     (!string.IsNullOrWhiteSpace(groqKey) && !groqWasEncrypted) ||
                     (!string.IsNullOrWhiteSpace(sessionContext) && !contextWasEncrypted) ||
                     (!string.IsNullOrWhiteSpace(expectedQuestions) && !questionsWasEncrypted) ||
-                    (!string.IsNullOrWhiteSpace(teacherPreferences) && !prefsWasEncrypted);
+                    (!string.IsNullOrWhiteSpace(teacherPreferences) && !prefsWasEncrypted) ||
+                    (!string.IsNullOrWhiteSpace(sttCustomTerms) && !sttTermsWasEncrypted);
 
                 bool migratedLegacyHotkeys = false;
                 if (normalized.Hotkeys.IsLegacyAltDefaults())
@@ -151,12 +157,14 @@ public sealed class SettingsStore : ISettingsStore
         toPersist.SessionContext = WindowsSecretProtector.ProtectText(toPersist.SessionContext);
         toPersist.PrepExpectedQuestions = WindowsSecretProtector.ProtectText(toPersist.PrepExpectedQuestions);
         toPersist.PrepTeacherPreferences = WindowsSecretProtector.ProtectText(toPersist.PrepTeacherPreferences);
+        toPersist.SttCustomTerms = WindowsSecretProtector.ProtectText(toPersist.SttCustomTerms);
 
         EnsureProtectedOrEmpty(toPersist.OpenRouterApiKey, nameof(toPersist.OpenRouterApiKey));
         EnsureProtectedOrEmpty(toPersist.GroqApiKey, nameof(toPersist.GroqApiKey));
         EnsureProtectedOrEmpty(toPersist.SessionContext, nameof(toPersist.SessionContext));
         EnsureProtectedOrEmpty(toPersist.PrepExpectedQuestions, nameof(toPersist.PrepExpectedQuestions));
         EnsureProtectedOrEmpty(toPersist.PrepTeacherPreferences, nameof(toPersist.PrepTeacherPreferences));
+        EnsureProtectedOrEmpty(toPersist.SttCustomTerms, nameof(toPersist.SttCustomTerms));
 
         var directory = Path.GetDirectoryName(SettingsFilePath);
         if (!string.IsNullOrEmpty(directory))
@@ -284,6 +292,7 @@ public sealed class SettingsStore : ISettingsStore
         settings.GroqSttModel = NonEmptyOrDefault(settings.GroqSttModel, defaults.GroqSttModel);
         settings.OpenRouterSttModel = NonEmptyOrDefault(settings.OpenRouterSttModel, defaults.OpenRouterSttModel);
         settings.SttLanguage = NormalizeLanguage(settings.SttLanguage);
+        settings.SttCustomTerms ??= string.Empty;
 
         settings.SessionContext ??= string.Empty;
         settings.PrepExpectedQuestions ??= string.Empty;

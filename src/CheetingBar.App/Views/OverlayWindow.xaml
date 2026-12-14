@@ -1,6 +1,7 @@
 <Window x:Class="CheetingBar.App.Views.OverlayWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:behaviors="clr-namespace:CheetingBar.App.Behaviors"
         Title="CheetingBar"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -438,6 +439,13 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="🎙 Голосом"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Padding="8,3"
+                                        FontSize="11"
+                                        Margin="0,0,5,0"
+                                        ToolTip="Запустити голосове інтерв'ю підготовки (AI поставить 2–3 уточнюючі питання і заповнить усі поля)"
+                                        Command="{Binding OpenVoicePrepCommand}" />
                                 <Button Content="📂 З файлу"
                                         Style="{StaticResource SecondaryButtonStyle}"
                                         Padding="8,3"
@@ -457,6 +465,7 @@
                         <ScrollViewer Grid.Row="1"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
+                                      behaviors:SmoothWheelScroll.StepPixels="32"
                                       Padding="0,0,4,0">
                             <StackPanel>
                                 <!-- Field 1: Topic / Work description -->
@@ -562,6 +571,42 @@
                                                 <Setter Property="Visibility" Value="Collapsed" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding Text, ElementName=PrepStyleBox}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+
+                                <!-- Field 4: Custom terminology for Whisper STT -->
+                                <TextBlock Text="Складні терміни для Whisper STT (через кому)"
+                                           FontSize="11"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           Margin="0,4,0,3" />
+                                <Grid Margin="0,0,0,4">
+                                    <TextBox x:Name="PrepSttTermsBox"
+                                             Style="{StaticResource DarkTextBoxStyle}"
+                                             Text="{Binding PrepSttCustomTermsDraft, UpdateSourceTrigger=PropertyChanged}"
+                                             AcceptsReturn="False"
+                                             TextWrapping="Wrap"
+                                             VerticalContentAlignment="Top"
+                                             FontSize="11.5"
+                                             MinHeight="38"
+                                             MaxHeight="76"
+                                             Padding="8,6" />
+                                    <TextBlock Text="Наприклад: Kubernetes, B-tree, PostgreSQL, Dijkstra, Нормалізація 3НФ..."
+                                               FontSize="11"
+                                               Foreground="#64748B"
+                                               Margin="10,7,10,6"
+                                               TextWrapping="Wrap"
+                                               IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=PrepSttTermsBox}" Value="">
                                                         <Setter Property="Visibility" Value="Visible" />
                                                     </DataTrigger>
                                                 </Style.Triggers>

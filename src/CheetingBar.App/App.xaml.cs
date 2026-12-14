@@ -19,9 +19,11 @@ public partial class App : Application
     private const double HotkeyScrollDeltaPx = 110.0;
 
     private IAssistantOrchestrator? _orchestrator;
+    private IVoicePrepInterviewService? _voicePrepService;
     private MainViewModel? _viewModel;
     private OverlayWindow? _overlayWindow;
     private SettingsWindow? _settingsWindow;
+    private VoicePrepWindow? _voicePrepWindow;
     private GlobalHotkeyManager? _hotkeyManager;
     private TrayIconService? _trayIconService;
     private bool _isShuttingDown;
@@ -38,12 +40,15 @@ public partial class App : Application
         IGroqLlmBridge groqBridge = new GroqLlmBridge();
         IOpenRouterBridge openRouterBridge = new OpenRouterLlmBridge();
         IOpenRouterModelCatalogService modelCatalog = new OpenRouterModelCatalogService();
+        IScreenCaptureService screenCaptureService = new ScreenCaptureService();
+        _voicePrepService = new VoicePrepInterviewService();
         _orchestrator = new AssistantOrchestrator(
             audioPipeline,
             groqBridge,
             openRouterBridge,
             settingsStore,
-            modelCatalog);
+            modelCatalog,
+            screenCaptureService);
 
         _viewModel = new MainViewModel(_orchestrator, Dispatcher);
         _overlayWindow = new OverlayWindow(_viewModel);
@@ -77,6 +82,7 @@ public partial class App : Application
         _hotkeyManager.HotkeyPressed += OnGlobalHotkeyPressed;
 
         _viewModel.OpenSettingsRequested += ShowSettingsWindow;
+        _viewModel.OpenVoicePrepRequested += ShowVoicePrepWindow;
         _viewModel.HideOverlayRequested += () => _overlayWindow.Hide();
         _viewModel.ClickThroughChanged += isClickThrough =>
             _trayIconService.UpdateState(isClickThrough, _viewModel.IsPaused, _viewModel.CurrentProvider);
@@ -180,10 +186,49 @@ public partial class App : Application
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_orchestrator, OnSettingsSaved);
+        _settingsWindow = new SettingsWindow(_orchestrator, OnSettingsSaved, _voicePrepService);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();
+    }
+
+    private void ShowVoicePrepWindow()
+    {
+        if (_orchestrator is null || _viewModel is null || _voicePrepService is null)
+        {
+            return;
+        }
+
+        if (_voicePrepWindow is not null)
+        {
+            if (_voicePrepWindow.WindowState == WindowState.Minimized)
+            {
+                _voicePrepWindow.WindowState = WindowState.Normal;
+            }
+
+            _voicePrepWindow.Activate();
+            return;
+        }
+
+        var dialog = new VoicePrepWindow(_orchestrator, _voicePrepService);
+        _voicePrepWindow = dialog;
+        if (_overlayWindow is not null && _overlayWindow.IsVisible)
+        {
+            dialog.Owner = _overlayWindow;
+        }
+
+        dialog.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_voicePrepWindow, dialog))
+            {
+                _voicePrepWindow = null;
+            }
+        };
+
+        if (dialog.ShowDialog() == true && dialog.ResultSynthesis is { } synthesis)
+        {
+            _viewModel.ApplyVoicePrepSynthesis(synthesis);
+        }
     }
 
     private void OnSettingsSaved(AppSettings updated)
@@ -258,6 +303,15 @@ public partial class App : Application
 
         try
         {
+            _voicePrepWindow?.Close();
+        }
+        catch
+        {
+            // Ignore shutdown errors.
+        }
+
+        try
+        {
             _settingsWindow?.Close();
         }
         catch
@@ -298,6 +352,15 @@ public partial class App : Application
             {
                 // Ignore shutdown timeout or disposal errors.
             }
+        }
+
+        try
+        {
+            _voicePrepService?.Dispose();
+        }
+        catch
+        {
+            // Ignore shutdown errors.
         }
 
         base.OnExit(e);

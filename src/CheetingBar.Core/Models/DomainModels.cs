@@ -76,19 +76,21 @@ public sealed record OpenRouterModelInfo(
     decimal CompletionPricePerMillion = 0m,
     bool SupportsTextInput = true,
     bool SupportsTextOutput = true,
-    bool HasNonTextOutputModality = false)
+    bool HasNonTextOutputModality = false,
+    bool SupportsVision = false)
 {
     public string DisplayLabel
     {
         get
         {
             var freeTag = IsFree ? "[FREE] " : string.Empty;
+            var visionTag = SupportsVision ? "[Vision] " : string.Empty;
             var reasoningTag = SupportsReasoning ? "[Reasoning] " : string.Empty;
             var endpointTag = IsTranscriptionEndpoint ? "[STT] " : (SupportsAudioInput ? "[Audio] " : string.Empty);
             var cleanName = string.IsNullOrWhiteSpace(Name) ? Id : Name.Trim();
             return string.Equals(cleanName, Id, StringComparison.OrdinalIgnoreCase)
-                ? $"{freeTag}{reasoningTag}{endpointTag}{Id}"
-                : $"{freeTag}{reasoningTag}{endpointTag}{cleanName} ({Id})";
+                ? $"{freeTag}{visionTag}{reasoningTag}{endpointTag}{Id}"
+                : $"{freeTag}{visionTag}{reasoningTag}{endpointTag}{cleanName} ({Id})";
         }
     }
 }
@@ -103,19 +105,27 @@ public sealed record GroqModelInfo(
     string Id,
     string OwnedBy,
     int ContextWindow,
-    bool SupportsReasoning = false)
+    bool SupportsReasoning = false,
+    bool SupportsVision = false)
 {
     public string DisplayLabel
     {
         get
         {
+            var visionTag = SupportsVision ? "[Vision] " : string.Empty;
             var reasoningTag = SupportsReasoning ? "[Reasoning] " : string.Empty;
             var ctx = ContextWindow > 0 ? $" · {ContextWindow / 1000}k" : string.Empty;
             var owner = string.IsNullOrWhiteSpace(OwnedBy) ? string.Empty : $" ({OwnedBy})";
-            return $"{reasoningTag}{Id}{owner}{ctx}";
+            return $"{visionTag}{reasoningTag}{Id}{owner}{ctx}";
         }
     }
 }
+
+public sealed record CapturedScreenImage(
+    byte[] JpegBytes,
+    int Width,
+    int Height,
+    string MimeType = "image/jpeg");
 
 public sealed record ApiConnectionCheckResult(
     bool IsValid,
@@ -183,7 +193,7 @@ public sealed class AppSettings
 {
     public const string DefaultGroqLlmModel = "llama-3.3-70b-versatile";
     public const string DefaultOpenRouterLlmModel = "openrouter/free";
-    public const string DefaultGroqSttModel = "whisper-large-v3-turbo";
+    public const string DefaultGroqSttModel = "whisper-large-v3";
     public const string DefaultOpenRouterSttModel = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free";
     public const string DefaultSttLanguage = "uk";
     public const string EnglishSttLanguage = "en";
@@ -203,7 +213,6 @@ public sealed class AppSettings
     // OpenRouter LLM Settings
     public string OpenRouterApiKey { get; set; } = string.Empty;
     public string OpenRouterLlmModel { get; set; } = DefaultOpenRouterLlmModel;
-    public bool OpenRouterFreeModelsOnly { get; set; } = true;
     public ReasoningEffortLevel OpenRouterReasoningEffort { get; set; } = ReasoningEffortLevel.Auto;
 
     // Cloud STT Settings (Groq Whisper / OpenRouter Audio)
@@ -213,6 +222,7 @@ public sealed class AppSettings
     public string OpenRouterSttModel { get; set; } = DefaultOpenRouterSttModel;
     public bool OpenRouterSttUsesTranscriptionEndpoint { get; set; } = false;
     public string SttLanguage { get; set; } = DefaultSttLanguage;
+    public string SttCustomTerms { get; set; } = string.Empty;
 
     /// <summary>
     /// Restricts speech recognition strictly to Ukrainian (with English terms/abbreviations) or English.
@@ -243,6 +253,7 @@ public sealed class AppSettings
     public double OverlayHeightPx { get; set; } = 390.0;
     public bool StartClickThrough { get; set; } = false;
     public AnswerMode DefaultAnswerMode { get; set; } = AnswerMode.Short;
+    public bool CaptureScreenInCodeMode { get; set; } = true;
 
     // Exam Preparation Context
     public string SessionContext { get; set; } = string.Empty;
@@ -285,7 +296,6 @@ public sealed class AppSettings
         GroqReasoningEffort = GroqReasoningEffort,
         OpenRouterApiKey = OpenRouterApiKey,
         OpenRouterLlmModel = OpenRouterLlmModel,
-        OpenRouterFreeModelsOnly = OpenRouterFreeModelsOnly,
         OpenRouterReasoningEffort = OpenRouterReasoningEffort,
         SttProvider = SttProvider,
         GroqApiKey = GroqApiKey,
@@ -293,15 +303,33 @@ public sealed class AppSettings
         OpenRouterSttModel = OpenRouterSttModel,
         OpenRouterSttUsesTranscriptionEndpoint = OpenRouterSttUsesTranscriptionEndpoint,
         SttLanguage = SttLanguage,
+        SttCustomTerms = SttCustomTerms,
         OverlayOpacity = OverlayOpacity,
         OverlayFontSize = OverlayFontSize,
         OverlayWidthPercent = OverlayWidthPercent,
         OverlayHeightPx = OverlayHeightPx,
         StartClickThrough = StartClickThrough,
         DefaultAnswerMode = DefaultAnswerMode,
+        CaptureScreenInCodeMode = CaptureScreenInCodeMode,
         SessionContext = SessionContext,
         PrepExpectedQuestions = PrepExpectedQuestions,
         PrepTeacherPreferences = PrepTeacherPreferences,
         Hotkeys = Hotkeys.Clone()
     };
 }
+
+public sealed record VoicePrepTurn(string Role, string Text);
+
+public sealed record VoicePrepSynthesis(
+    string SessionContext,
+    string PrepExpectedQuestions,
+    string PrepTeacherPreferences,
+    string SttCustomTerms);
+
+public sealed record VoicePrepStepResult(
+    bool IsComplete,
+    string? NextQuestion,
+    int QuestionNumber,
+    int MaxQuestions,
+    VoicePrepSynthesis? Synthesis,
+    string? AssistantMessage = null);

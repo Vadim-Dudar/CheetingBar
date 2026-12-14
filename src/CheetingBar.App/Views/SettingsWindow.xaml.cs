@@ -19,6 +19,8 @@ public partial class SettingsWindow : Window
 
     private readonly IAssistantOrchestrator _orchestrator;
     private readonly Action<AppSettings>? _onSettingsSaved;
+    private readonly IVoicePrepInterviewService _voicePrepService;
+    private readonly bool _ownsVoicePrepService;
     private OpenRouterCatalogSnapshot _catalog = OpenRouterModelCatalogService.CreateFallbackSnapshot();
     private IReadOnlyList<GroqModelInfo> _groqModels = OpenRouterModelCatalogService.CreateFallbackGroqModels();
     private bool _isInitializing = true;
@@ -29,10 +31,21 @@ public partial class SettingsWindow : Window
 
     public SettingsWindow(
         IAssistantOrchestrator orchestrator,
-        Action<AppSettings>? onSettingsSaved = null)
+        Action<AppSettings>? onSettingsSaved = null,
+        IVoicePrepInterviewService? voicePrepService = null)
     {
         _orchestrator = orchestrator ?? throw new ArgumentNullException(nameof(orchestrator));
         _onSettingsSaved = onSettingsSaved;
+        if (voicePrepService is not null)
+        {
+            _voicePrepService = voicePrepService;
+            _ownsVoicePrepService = false;
+        }
+        else
+        {
+            _voicePrepService = new VoicePrepInterviewService();
+            _ownsVoicePrepService = true;
+        }
 
         InitializeComponent();
         LoadValuesFromCurrentSettings();
@@ -50,6 +63,16 @@ public partial class SettingsWindow : Window
     {
         base.OnSourceInitialized(e);
         NativeMethods.ApplyCaptureExclusion(this);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        if (_ownsVoicePrepService)
+        {
+            _voicePrepService.Dispose();
+        }
+
+        base.OnClosed(e);
     }
 
     private void LoadValuesFromCurrentSettings()
@@ -84,7 +107,6 @@ public partial class SettingsWindow : Window
         GroqReasoningCombo.SelectedItem = reasoningOptions.FirstOrDefault(r => r.Level == settings.GroqReasoningEffort)
             ?? reasoningOptions[1];
 
-        FreeModelsOnlyCheckBox.IsChecked = settings.OpenRouterFreeModelsOnly;
         OpenRouterLlmModelIdBox.Text = settings.OpenRouterLlmModel;
         OpenRouterReasoningCombo.ItemsSource = reasoningOptions;
         OpenRouterReasoningCombo.SelectedItem = reasoningOptions.FirstOrDefault(r => r.Level == settings.OpenRouterReasoningEffort)
@@ -104,8 +126,8 @@ public partial class SettingsWindow : Window
 
         var groqSttModels = new List<GroqModelOption>
         {
-            new("whisper-large-v3-turbo", "whisper-large-v3-turbo — найшвидший (рекомендовано)"),
-            new("whisper-large-v3", "whisper-large-v3 — максимальна точність")
+            new("whisper-large-v3", "whisper-large-v3 — максимальна точність (рекомендовано)"),
+            new("whisper-large-v3-turbo", "whisper-large-v3-turbo — максимальна швидкість")
         };
         if (!string.IsNullOrWhiteSpace(settings.GroqSttModel) &&
             !groqSttModels.Any(m => string.Equals(m.ModelId, settings.GroqSttModel, StringComparison.OrdinalIgnoreCase)))
@@ -132,6 +154,8 @@ public partial class SettingsWindow : Window
         SttLanguageCombo.SelectedItem = languageOptions.FirstOrDefault(l =>
             string.Equals(l.Code, normalizedLang, StringComparison.OrdinalIgnoreCase))
             ?? languageOptions[0];
+
+        SttCustomTermsTextBox.Text = settings.SttCustomTerms ?? string.Empty;
 
         UpdateSttPanelsVisibility(settings.SttProvider);
         ApplyGroqModelsToCombo();
@@ -195,6 +219,7 @@ public partial class SettingsWindow : Window
         FontSizeSlider.Value = Math.Clamp(Math.Round(settings.OverlayFontSize), 12, 24);
         WidthPercentSlider.Value = Math.Clamp(Math.Round(settings.OverlayWidthPercent * 100.0), 25, 60);
         StartClickThroughCheckBox.IsChecked = settings.StartClickThrough;
+        CaptureScreenInCodeModeCheckBox.IsChecked = settings.CaptureScreenInCodeMode;
         UpdateSliderLabels();
 
         var modeOptions = new List<ModeOption>
@@ -279,32 +304,22 @@ public partial class SettingsWindow : Window
         _isSyncingModelSelection = true;
         try
         {
-            bool freeOnly = FreeModelsOnlyCheckBox.IsChecked == true;
-            string search = (LlmSearchBox.Text ?? string.Empty).Trim();
+            var llmModels = _catalog.LlmModels.ToList();
 
-            var llmFiltered = _catalog.LlmModels
-                .Where(m => !freeOnly || m.IsFree)
-                .Where(m => string.IsNullOrEmpty(search) ||
-                            m.Id.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                            m.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
-            OpenRouterLlmModelCombo.ItemsSource = llmFiltered;
+            OpenRouterLlmModelCombo.ItemsSource = llmModels;
 
             var currentLlmId = OpenRouterLlmModelIdBox.Text.Trim();
-            var matchedLlm = llmFiltered.FirstOrDefault(m =>
+            var matchedLlm = llmModels.FirstOrDefault(m =>
                 string.Equals(m.Id, currentLlmId, StringComparison.OrdinalIgnoreCase));
             OpenRouterLlmModelCombo.SelectedItem = matchedLlm;
 
             UpdateLlmMetaText(currentLlmId);
 
-            var sttFiltered = _catalog.SttModels
-                .Where(m => !freeOnly || m.IsFree)
-                .ToList();
+            var sttModels = _catalog.SttModels.ToList();
 
-            OpenRouterSttModelCombo.ItemsSource = sttFiltered;
+            OpenRouterSttModelCombo.ItemsSource = sttModels;
             var currentSttId = OpenRouterSttModelIdBox.Text.Trim();
-            OpenRouterSttModelCombo.SelectedItem = sttFiltered.FirstOrDefault(m =>
+            OpenRouterSttModelCombo.SelectedItem = sttModels.FirstOrDefault(m =>
                 string.Equals(m.Id, currentSttId, StringComparison.OrdinalIgnoreCase));
         }
         finally
@@ -335,6 +350,11 @@ public partial class SettingsWindow : Window
         parts.Add(model.SupportsReasoning
             ? "🧠 Підтримує Reasoning"
             : "⚡ Без окремого Reasoning (авто-фолбек)");
+
+        if (model.SupportsVision)
+        {
+            parts.Add("👁 Підтримує Vision");
+        }
 
         if (model.ContextLength > 0)
         {
@@ -551,26 +571,6 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void ModelFilter_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        ApplyCatalogToModelCombos();
-    }
-
-    private void LlmSearchBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        ApplyCatalogToModelCombos();
-    }
-
     private void OpenRouterLlmModelCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing || _isSyncingModelSelection)
@@ -594,7 +594,15 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        UpdateLlmMetaText(OpenRouterLlmModelIdBox.Text.Trim());
+        var typedId = OpenRouterLlmModelIdBox.Text.Trim();
+        var matched = _catalog.LlmModels.FirstOrDefault(m =>
+            string.Equals(m.Id, typedId, StringComparison.OrdinalIgnoreCase));
+
+        _isSyncingModelSelection = true;
+        OpenRouterLlmModelCombo.SelectedItem = matched;
+        _isSyncingModelSelection = false;
+
+        UpdateLlmMetaText(typedId);
     }
 
     private void SttProviderCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -685,7 +693,6 @@ public partial class SettingsWindow : Window
             updated.GroqReasoningEffort = selectedGroqReasoning.Level;
         }
 
-        updated.OpenRouterFreeModelsOnly = FreeModelsOnlyCheckBox.IsChecked == true;
         updated.OpenRouterLlmModel = string.IsNullOrWhiteSpace(OpenRouterLlmModelIdBox.Text)
             ? AppSettings.DefaultOpenRouterLlmModel
             : OpenRouterLlmModelIdBox.Text.Trim();
@@ -715,6 +722,8 @@ public partial class SettingsWindow : Window
             updated.SttLanguage = selectedLang.Code;
         }
 
+        updated.SttCustomTerms = SttCustomTermsTextBox.Text?.Trim() ?? string.Empty;
+
         updated.CaptureSystemAudio = CaptureSystemCheckBox.IsChecked == true;
         updated.LoopbackDeviceId = (OutputDeviceCombo.SelectedItem as DeviceOption)?.Id;
 
@@ -730,6 +739,7 @@ public partial class SettingsWindow : Window
         updated.OverlayFontSize = Math.Clamp(FontSizeSlider.Value, 12.0, 24.0);
         updated.OverlayWidthPercent = Math.Clamp(WidthPercentSlider.Value / 100.0, 0.25, 0.60);
         updated.StartClickThrough = StartClickThroughCheckBox.IsChecked == true;
+        updated.CaptureScreenInCodeMode = CaptureScreenInCodeModeCheckBox.IsChecked == true;
 
         if (DefaultModeCombo.SelectedItem is ModeOption selectedMode)
         {
@@ -794,6 +804,23 @@ public partial class SettingsWindow : Window
         {
             ValidationErrorText.Text = $"Помилка збереження: {ex.Message}";
             SaveButton.IsEnabled = true;
+        }
+    }
+
+    private void VoicePrepInterviewButton_Click(object sender, RoutedEventArgs e)
+    {
+        var candidateSettings = BuildCandidateSettings(out _);
+        var dialog = new VoicePrepWindow(_orchestrator, _voicePrepService, candidateSettings)
+        {
+            Owner = this
+        };
+
+        if (dialog.ShowDialog() == true && dialog.ResultSynthesis is { } synthesis)
+        {
+            SessionContextTextBox.Text = synthesis.SessionContext;
+            PrepExpectedQuestionsTextBox.Text = synthesis.PrepExpectedQuestions;
+            PrepTeacherPreferencesTextBox.Text = synthesis.PrepTeacherPreferences;
+            SttCustomTermsTextBox.Text = synthesis.SttCustomTerms;
         }
     }
 

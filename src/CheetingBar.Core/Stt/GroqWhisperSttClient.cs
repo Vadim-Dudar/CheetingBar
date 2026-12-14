@@ -23,12 +23,16 @@ public sealed class GroqWhisperSttClient : ICloudSttClient, IDisposable
     internal const string EnglishPromptBase =
         "English technical conversation with abbreviations and terms: API, HTTP, SQL, REST, JSON, TCP, UDP, Git, Docker, CI/CD.";
 
-    private const int MaxPromptLength = 240;
+    private const int MaxPromptLength = 420;
+    private const int MaxCustomTermsCount = 20;
+    private const int MaxCustomTermLength = 40;
     private const double MaxNoSpeechProbability = 0.72;
     private const double UncertainNoSpeechProbability = 0.50;
     private const double UncertainMinAvgLogProb = -0.85;
     private const double HardMinAvgLogProb = -1.20;
     private const double MaxCompressionRatio = 2.4;
+
+    private static readonly char[] CustomTermSeparators = [',', ';', '\r', '\n'];
 
     private static readonly Regex LatinTechTermRegex = new(
         @"\b[A-Za-z][A-Za-z0-9+#./_-]{1,23}\b",
@@ -36,8 +40,8 @@ public sealed class GroqWhisperSttClient : ICloudSttClient, IDisposable
 
     public static readonly IReadOnlyList<string> AvailableModels =
     [
-        "whisper-large-v3-turbo",
-        "whisper-large-v3"
+        "whisper-large-v3",
+        "whisper-large-v3-turbo"
     ];
 
     private readonly HttpClient _httpClient;
@@ -121,32 +125,95 @@ public sealed class GroqWhisperSttClient : ICloudSttClient, IDisposable
             ? EnglishPromptBase
             : UkrainianPromptBase;
 
-        if (settings is null ||
-            (string.IsNullOrWhiteSpace(settings.SessionContext) &&
-             string.IsNullOrWhiteSpace(settings.PrepExpectedQuestions)))
+        if (settings is null)
         {
             return basePrompt;
         }
 
-        var extraTerms = ExtractLatinTechTerms(settings.SessionContext, settings.PrepExpectedQuestions, basePrompt);
-        if (extraTerms.Count == 0)
+        var customTerms = ParseCustomTerms(settings.SttCustomTerms);
+        var autoTerms = (string.IsNullOrWhiteSpace(settings.SessionContext) &&
+                         string.IsNullOrWhiteSpace(settings.PrepExpectedQuestions))
+            ? []
+            : ExtractLatinTechTerms(settings.SessionContext, settings.PrepExpectedQuestions, basePrompt);
+
+        if (customTerms.Count == 0 && autoTerms.Count == 0)
         {
             return basePrompt;
         }
 
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var sb = new StringBuilder(basePrompt.TrimEnd('.'), MaxPromptLength + 32);
-        foreach (var term in extraTerms)
+
+        void AppendTerm(string term)
         {
+            if (string.IsNullOrWhiteSpace(term) ||
+                !seen.Add(term) ||
+                basePrompt.Contains(term, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
             if (sb.Length + term.Length + 3 > MaxPromptLength)
             {
-                break;
+                return;
             }
 
             sb.Append(", ").Append(term);
         }
 
+        foreach (var term in customTerms)
+        {
+            AppendTerm(term);
+        }
+
+        foreach (var term in autoTerms)
+        {
+            AppendTerm(term);
+        }
+
         sb.Append('.');
         return sb.ToString();
+    }
+
+    internal static IReadOnlyList<string> ParseCustomTerms(string? rawTerms)
+    {
+        if (string.IsNullOrWhiteSpace(rawTerms))
+        {
+            return [];
+        }
+
+        var terms = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var part in rawTerms.Split(CustomTermSeparators, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (terms.Count >= MaxCustomTermsCount)
+            {
+                break;
+            }
+
+            var term = part.Trim();
+            if (term.Length == 0)
+            {
+                continue;
+            }
+
+            if (term.Length > MaxCustomTermLength)
+            {
+                term = term[..MaxCustomTermLength].Trim();
+                if (term.Length == 0)
+                {
+                    continue;
+                }
+            }
+
+            if (seen.Add(term))
+            {
+                terms.Add(term);
+            }
+        }
+
+        return terms;
     }
 
     internal static bool IsPromptEcho(string? text)

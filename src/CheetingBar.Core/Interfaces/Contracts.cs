@@ -45,7 +45,37 @@ public interface ILlmBridge : IAsyncDisposable
     Task StartAsync(CancellationToken ct = default);
     Task StopAsync();
     Task<string> SendAskAsync(string prompt, bool isNewSession, CancellationToken ct = default);
+
+    Task<string> SendAskAsync(
+        string prompt,
+        bool isNewSession,
+        CapturedScreenImage? image,
+        CancellationToken ct = default) => SendAskAsync(prompt, isNewSession, ct);
+
     Task<bool> SendNewChatAsync(CancellationToken ct = default);
+}
+
+public interface IScreenCaptureService
+{
+    Task<CapturedScreenImage?> CaptureActiveScreenAsync(CancellationToken ct = default);
+}
+
+public interface IVoicePrepInterviewService : IDisposable
+{
+    Task<string> TranscribeVoiceAsync(
+        byte[] wavBytes,
+        AppSettings settings,
+        CancellationToken ct = default);
+
+    Task<VoicePrepStepResult> AdvanceInterviewAsync(
+        IReadOnlyList<VoicePrepTurn> history,
+        AppSettings settings,
+        CancellationToken ct = default);
+
+    Task<VoicePrepSynthesis> ForceSynthesizeAsync(
+        IReadOnlyList<VoicePrepTurn> history,
+        AppSettings settings,
+        CancellationToken ct = default);
 }
 
 public interface IOpenRouterBridge : ILlmBridge

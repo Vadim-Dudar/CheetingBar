@@ -23,9 +23,12 @@ public partial class OverlayWindow : Window
     private readonly MainViewModel _viewModel;
     private readonly DispatcherTimer _streamRenderTimer;
     private ScrollViewer? _scrollViewer;
-    private bool _userScrolledUp;
+    private double _desiredScrollOffset;
     private bool _isUpdatingDocument;
+    private bool _resetScrollOnNextRender;
     private int _lastMarkdownLength;
+    private string _lastMarkdownPrefix = string.Empty;
+    private bool _wasStreaming;
     private bool _renderScheduled;
     private bool _pendingThrottledRender;
     private long _lastRenderTicks;
@@ -83,8 +86,8 @@ public partial class OverlayWindow : Window
             0.0,
             _scrollViewer.ScrollableHeight);
 
+        _desiredScrollOffset = nextOffset;
         _scrollViewer.ScrollToVerticalOffset(nextOffset);
-        UpdateUserScrolledFlag();
     }
 
     public void ToggleVisibility()
@@ -141,9 +144,19 @@ public partial class OverlayWindow : Window
         {
             ScheduleMarkdownRender(forceImmediate: !_viewModel.IsStreaming);
         }
-        else if (e.PropertyName == nameof(MainViewModel.IsStreaming) && !_viewModel.IsStreaming && _pendingThrottledRender)
+        else if (e.PropertyName == nameof(MainViewModel.IsStreaming))
         {
-            ScheduleMarkdownRender(forceImmediate: true);
+            if (_viewModel.IsStreaming && !_wasStreaming)
+            {
+                _resetScrollOnNextRender = true;
+            }
+
+            _wasStreaming = _viewModel.IsStreaming;
+
+            if (!_viewModel.IsStreaming && _pendingThrottledRender)
+            {
+                ScheduleMarkdownRender(forceImmediate: true);
+            }
         }
     }
 
@@ -256,19 +269,25 @@ public partial class OverlayWindow : Window
         var markdown = _viewModel.AnswerMarkdown ?? string.Empty;
         var previousLength = _lastMarkdownLength;
         var isNewShorterContent = markdown.Length + 16 < previousLength;
-        var contentGrew = previousLength > 0 && markdown.Length > previousLength;
-        if (isNewShorterContent)
-        {
-            _userScrolledUp = false;
-        }
+        var prefixMismatch = _lastMarkdownPrefix.Length > 0
+            && !markdown.StartsWith(_lastMarkdownPrefix, StringComparison.Ordinal);
+        var isNewAnswer = scrollToTopOnInitial
+            || _resetScrollOnNextRender
+            || isNewShorterContent
+            || prefixMismatch;
 
+        _resetScrollOnNextRender = false;
         _lastMarkdownLength = markdown.Length;
+        _lastMarkdownPrefix = markdown.Length <= 24 ? markdown : markdown[..24];
 
-        var savedOffset = _scrollViewer?.VerticalOffset ?? 0.0;
-        var shouldAutoScrollToEnd = !scrollToTopOnInitial
-            && !isNewShorterContent
-            && !_userScrolledUp
-            && (_viewModel.IsStreaming || contentGrew);
+        if (isNewAnswer)
+        {
+            _desiredScrollOffset = 0.0;
+        }
+        else if (_scrollViewer is not null && !_isUpdatingDocument)
+        {
+            _desiredScrollOffset = _scrollViewer.VerticalOffset;
+        }
 
         _isUpdatingDocument = true;
         try
@@ -282,18 +301,14 @@ public partial class OverlayWindow : Window
                 EnsureScrollViewer();
                 if (_scrollViewer is not null)
                 {
-                    if (scrollToTopOnInitial || isNewShorterContent)
+                    if (isNewAnswer || _desiredScrollOffset <= 0.0)
                     {
                         _scrollViewer.ScrollToHome();
                     }
-                    else if (shouldAutoScrollToEnd)
-                    {
-                        _scrollViewer.ScrollToEnd();
-                    }
-                    else if (_userScrolledUp)
+                    else
                     {
                         _scrollViewer.ScrollToVerticalOffset(
-                            Math.Min(savedOffset, _scrollViewer.ScrollableHeight));
+                            Math.Min(_desiredScrollOffset, _scrollViewer.ScrollableHeight));
                     }
                 }
 
@@ -318,24 +333,12 @@ public partial class OverlayWindow : Window
 
     private void OnViewerScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        if (_isUpdatingDocument)
+        if (_isUpdatingDocument || _scrollViewer is null)
         {
             return;
         }
 
-        UpdateUserScrolledFlag();
-    }
-
-    private void UpdateUserScrolledFlag()
-    {
-        if (_scrollViewer is null || _scrollViewer.ScrollableHeight <= 1.0)
-        {
-            _userScrolledUp = false;
-            return;
-        }
-
-        var distanceFromBottom = _scrollViewer.ScrollableHeight - _scrollViewer.VerticalOffset;
-        _userScrolledUp = distanceFromBottom > 28.0;
+        _desiredScrollOffset = _scrollViewer.VerticalOffset;
     }
 
     private void TopBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

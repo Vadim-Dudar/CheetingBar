@@ -1,0 +1,451 @@
+<Window x:Class="CheetingBar.App.Views.VoicePrepWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:behaviors="clr-namespace:CheetingBar.App.Behaviors"
+        Title="Голосове інтерв'ю підготовки — CheetingBar"
+        Width="640"
+        Height="680"
+        MinWidth="540"
+        MinHeight="540"
+        Background="#0D121D"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="False">
+
+    <Window.Resources>
+        <!-- Continuous pulsing ring animation while recording -->
+        <Storyboard x:Key="MicPulseStoryboard" RepeatBehavior="Forever">
+            <DoubleAnimation Storyboard.TargetName="PulseRingOuterScale"
+                             Storyboard.TargetProperty="ScaleX"
+                             From="1.0" To="1.65" Duration="0:0:1.35">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut" />
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+            <DoubleAnimation Storyboard.TargetName="PulseRingOuterScale"
+                             Storyboard.TargetProperty="ScaleY"
+                             From="1.0" To="1.65" Duration="0:0:1.35">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut" />
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+            <DoubleAnimation Storyboard.TargetName="PulseRingOuter"
+                             Storyboard.TargetProperty="Opacity"
+                             From="0.72" To="0.0" Duration="0:0:1.35" />
+        </Storyboard>
+
+        <Style x:Key="CircularMicButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="76" />
+            <Setter Property="Height" Value="76" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="Background" Value="#0284C7" />
+            <Setter Property="BorderBrush" Value="#38BDF8" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="FontSize" Value="28" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="MicCircle"
+                                Width="{TemplateBinding Width}"
+                                Height="{TemplateBinding Height}"
+                                CornerRadius="38"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#38BDF8"
+                                                  BlurRadius="18"
+                                                  ShadowDepth="0"
+                                                  Opacity="0.45" />
+                            </Border.Effect>
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="MicCircle" Property="Opacity" Value="0.92" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="MicCircle" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.95" ScaleY="0.95" CenterX="38" CenterY="38" />
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0"
+                Background="#141B2B"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="18,13">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="🎙 Голосове інтерв'ю підготовки до здачі"
+                               FontSize="16"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}" />
+                    <TextBlock Text="Розкажи про предмет, лабу чи екзамен голосом — AI поставить 2–3 уточнюючі питання та сформує готовий контекст і терміни для Whisper."
+                               FontSize="11.5"
+                               Foreground="{StaticResource TextMutedBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,3,10,0" />
+                </StackPanel>
+
+                <Border Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Background="#2438BDF8"
+                        BorderBrush="#6638BDF8"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="10,4">
+                    <TextBlock x:Name="StepBadgeText"
+                               Text="Початок"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="#BAE6FD" />
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Collapsible Error Banner -->
+        <Border x:Name="ErrorBanner"
+                Grid.Row="1"
+                Background="#36EF4444"
+                BorderBrush="#EF4444"
+                BorderThickness="3,0,0,1"
+                Padding="12,7"
+                Visibility="Collapsed">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="ErrorBannerText"
+                           Foreground="#FECACA"
+                           FontSize="11.5"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        Content="✕"
+                        Style="{StaticResource TopBarIconButtonStyle}"
+                        Foreground="#FCA5A5"
+                        Click="DismissErrorButton_Click" />
+            </Grid>
+        </Border>
+
+        <!-- Main Content Area: Interview Phase vs Synthesis Preview Phase -->
+        <Grid Grid.Row="2">
+            <!-- PHASE 1: Interactive Interview -->
+            <Grid x:Name="InterviewPhaseGrid" Margin="16,12,16,8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Chat History -->
+                <Border Grid.Row="0"
+                        Background="{StaticResource BgCardBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="10">
+                    <ScrollViewer x:Name="ChatScrollViewer"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  behaviors:SmoothWheelScroll.StepPixels="32">
+                        <StackPanel x:Name="ChatMessagesPanel" />
+                    </ScrollViewer>
+                </Border>
+
+                <!-- Animated Microphone Hub -->
+                <Border Grid.Row="1"
+                        Background="{StaticResource BgCardBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="14,12"
+                        Margin="0,10,0,0">
+                    <StackPanel HorizontalAlignment="Center">
+                        <!-- Concentric Rings + Circular Mic Button -->
+                        <Grid Width="136" Height="112" HorizontalAlignment="Center">
+                            <!-- Outer animated pulse ring -->
+                            <Ellipse x:Name="PulseRingOuter"
+                                     Width="76"
+                                     Height="76"
+                                     Stroke="#EF4444"
+                                     StrokeThickness="2.5"
+                                     Fill="#22EF4444"
+                                     Opacity="0"
+                                     RenderTransformOrigin="0.5,0.5"
+                                     IsHitTestVisible="False">
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform x:Name="PulseRingOuterScale" ScaleX="1.0" ScaleY="1.0" />
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+
+                            <!-- Inner audio-reactive ring -->
+                            <Ellipse x:Name="AudioLevelRing"
+                                     Width="76"
+                                     Height="76"
+                                     Stroke="#38BDF8"
+                                     StrokeThickness="2"
+                                     Fill="#1C38BDF8"
+                                     Opacity="0"
+                                     RenderTransformOrigin="0.5,0.5"
+                                     IsHitTestVisible="False">
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform x:Name="AudioLevelRingScale" ScaleX="1.0" ScaleY="1.0" />
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+
+                            <!-- Main Circular Mic Button -->
+                            <Button x:Name="MicToggleButton"
+                                    Content="🎙"
+                                    Style="{StaticResource CircularMicButtonStyle}"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    ToolTip="Натисни для початку / завершення запису голосу"
+                                    Click="MicToggleButton_Click" />
+                        </Grid>
+
+                        <!-- Status + Recording Timer -->
+                        <StackPanel Orientation="Horizontal"
+                                    HorizontalAlignment="Center"
+                                    Margin="0,2,0,6">
+                            <TextBlock x:Name="MicStatusText"
+                                       Text="Натисни мікрофон і розкажи про свій екзамен або лабу"
+                                       FontSize="12.5"
+                                       FontWeight="Medium"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock x:Name="RecordingTimerText"
+                                       Text=""
+                                       FontSize="12"
+                                       FontFamily="Consolas"
+                                       FontWeight="SemiBold"
+                                       Foreground="#F87171"
+                                       Margin="8,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
+
+                        <!-- Live Audio Level Meter Bar -->
+                        <Border Width="260"
+                                Height="7"
+                                CornerRadius="3.5"
+                                Background="#0C111B"
+                                BorderBrush="#26334A"
+                                BorderThickness="1"
+                                HorizontalAlignment="Center"
+                                ClipToBounds="True">
+                            <Border x:Name="AudioLevelBarFill"
+                                    Width="0"
+                                    HorizontalAlignment="Left"
+                                    CornerRadius="3">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="#06B6D4" Offset="0.0" />
+                                        <GradientStop Color="#22C55E" Offset="0.6" />
+                                        <GradientStop Color="#F59E0B" Offset="0.88" />
+                                        <GradientStop Color="#EF4444" Offset="1.0" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Optional Quick Text Fallback Row -->
+                <Grid Grid.Row="2" Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="ManualAnswerBox"
+                             Style="{StaticResource DarkTextBoxStyle}"
+                             FontSize="12"
+                             Padding="10,6"
+                             ToolTip="Можна також дописати відповідь текстом і натиснути Enter"
+                             KeyDown="ManualAnswerBox_KeyDown" />
+                    <TextBlock Text="Або допиши відповідь текстом (Enter)..."
+                               FontSize="11.5"
+                               Foreground="#64748B"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=ManualAnswerBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Button x:Name="SendManualButton"
+                            Grid.Column="1"
+                            Content="Надіслати"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Padding="12,5"
+                            FontSize="11.5"
+                            Margin="6,0,0,0"
+                            Click="SendManualButton_Click" />
+                </Grid>
+            </Grid>
+
+            <!-- PHASE 2: Editable Synthesis Preview -->
+            <ScrollViewer x:Name="ReviewPhaseScroll"
+                          Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          behaviors:SmoothWheelScroll.StepPixels="32"
+                          Padding="16,12,16,8">
+                <Border Background="{StaticResource BgCardBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="14">
+                    <StackPanel>
+                        <TextBlock Text="✨ Готовий підсумок підготовки (можна підредагувати перед застосуванням)"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentCyanBrush}"
+                                   Margin="0,0,0,10" />
+
+                        <TextBlock Text="Що здаю / опис предмету, лаби або проєкту"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="0,0,0,4" />
+                        <TextBox x:Name="PreviewSessionContextBox"
+                                 Style="{StaticResource DarkTextBoxStyle}"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 VerticalContentAlignment="Top"
+                                 Height="96"
+                                 Padding="9,7"
+                                 Margin="0,0,0,10" />
+
+                        <TextBlock Text="Про що можуть питати / корисні факти й шпаргалка"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="0,0,0,4" />
+                        <TextBox x:Name="PreviewExpectedQuestionsBox"
+                                 Style="{StaticResource DarkTextBoxStyle}"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 VerticalContentAlignment="Top"
+                                 Height="92"
+                                 Padding="9,7"
+                                 Margin="0,0,0,10" />
+
+                        <TextBlock Text="Як викладач хоче чути відповідь (стиль та акценти)"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="0,0,0,4" />
+                        <TextBox x:Name="PreviewTeacherPreferencesBox"
+                                 Style="{StaticResource DarkTextBoxStyle}"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 VerticalContentAlignment="Top"
+                                 Height="74"
+                                 Padding="9,7"
+                                 Margin="0,0,0,10" />
+
+                        <TextBlock Text="Складні терміни для Whisper STT (через кому)"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="0,0,0,4" />
+                        <TextBox x:Name="PreviewSttCustomTermsBox"
+                                 Style="{StaticResource DarkTextBoxStyle}"
+                                 AcceptsReturn="False"
+                                 TextWrapping="Wrap"
+                                 Height="54"
+                                 VerticalContentAlignment="Top"
+                                 Padding="9,7" />
+                    </StackPanel>
+                </Border>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- Footer -->
+        <Border Grid.Row="3"
+                Background="#141B2B"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="16,11">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left action -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <Button x:Name="ForceSynthesizeButton"
+                            Content="⚡ Згенерувати зараз"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Padding="12,6"
+                            FontSize="12"
+                            IsEnabled="False"
+                            ToolTip="Завершити інтерв'ю та одразу сформувати поля підготовки"
+                            Click="ForceSynthesizeButton_Click" />
+                    <Button x:Name="BackToInterviewButton"
+                            Content="← Повернутися"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Padding="12,6"
+                            FontSize="12"
+                            Visibility="Collapsed"
+                            Click="BackToInterviewButton_Click" />
+                </StackPanel>
+
+                <!-- Right actions -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button Content="Скасувати"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Padding="14,6"
+                            FontSize="12"
+                            Margin="0,0,8,0"
+                            Click="CancelButton_Click" />
+                    <Button x:Name="ApplyButton"
+                            Content="✓ Застосувати"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Padding="16,6"
+                            FontSize="12"
+                            Visibility="Collapsed"
+                            Click="ApplyButton_Click" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

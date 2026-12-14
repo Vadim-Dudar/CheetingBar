@@ -20,14 +20,17 @@ public sealed class PromptBuilder
         string? sessionContext = null,
         IReadOnlyList<TranscriptEntry>? fallbackRecentEntries = null,
         string? expectedQuestions = null,
-        string? teacherPreferences = null)
+        string? teacherPreferences = null,
+        string? screenContext = null,
+        bool hasScreenImage = false)
     {
         ArgumentNullException.ThrowIfNull(newEntries);
 
         var hasNew = newEntries.Count > 0;
         var hasFallback = fallbackRecentEntries is { Count: > 0 };
+        var hasScreenText = !string.IsNullOrWhiteSpace(screenContext);
 
-        if (!hasNew && !hasFallback)
+        if (!hasNew && !hasFallback && !hasScreenText && !hasScreenImage)
         {
             throw new InvalidOperationException("Немає реплік для побудови запиту.");
         }
@@ -58,9 +61,12 @@ public sealed class PromptBuilder
 
             sb.Append('\n');
             sb.Append(GetModeInstruction(mode)).Append('\n');
-            sb.Append('\n');
-            sb.Append("Діалог:\n");
-            AppendDialogueLines(sb, hasNew ? newEntries : fallbackRecentEntries!);
+            if (hasNew || hasFallback)
+            {
+                sb.Append('\n');
+                sb.Append("Діалог:\n");
+                AppendDialogueLines(sb, hasNew ? newEntries : fallbackRecentEntries!);
+            }
         }
         else if (hasNew)
         {
@@ -69,7 +75,7 @@ public sealed class PromptBuilder
             sb.Append("Нові репліки з останнього запиту:\n");
             AppendDialogueLines(sb, newEntries);
         }
-        else
+        else if (hasFallback)
         {
             sb.Append(GetModeInstruction(mode)).Append('\n');
             sb.Append('\n');
@@ -79,6 +85,22 @@ public sealed class PromptBuilder
             sb.Append('\n');
             sb.Append("Останні репліки для орієнтиру:\n");
             AppendDialogueLines(sb, fallbackRecentEntries!);
+        }
+        else
+        {
+            sb.Append(GetModeInstruction(mode)).Append('\n');
+        }
+
+        if (hasScreenText)
+        {
+            sb.Append('\n');
+            sb.Append("Вміст екрана (витягнуто зі скріншота):\n");
+            sb.Append(screenContext!.Trim()).Append('\n');
+        }
+        else if (hasScreenImage)
+        {
+            sb.Append('\n');
+            sb.Append("До запиту додано скріншот екрана. Проаналізуй задачу, код або помилку на зображенні та дай розв'язок.\n");
         }
 
         return sb.ToString().TrimEnd();

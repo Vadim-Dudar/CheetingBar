@@ -97,14 +97,15 @@ jobs:
 
           $checksumContent = (Get-Content -Raw $sums).Trim()
           $notesTemplate = @'
-          ## ⚡ CheetingBar __TAG__ — Security Hardening & Release Integrity
+          ## ⚡ CheetingBar __TAG__ — Code-Mode Vision Screenshots, Voice Prep & Manual Top-Down Scroll
 
           Standalone AI teleprompter for Windows 10/11 (x64) — **Pure Cloud API Edition (Groq LPU & OpenRouter)**, built deterministically with locked NuGet dependencies and GitHub Build Provenance Attestation.
 
-          ### 🔒 Security & Integrity Highlights
-          - **Fail-Closed Windows DPAPI Encryption**: Removed silent plaintext fallback in `WindowsSecretProtector` — if Windows DPAPI is unavailable or fails, saving aborts with `CryptographicException` rather than writing API keys or confidential notes in plaintext.
-          - **Encrypted Exam Preparation Context at Rest**: `SessionContext`, `PrepExpectedQuestions`, and `PrepTeacherPreferences` are now encrypted with Windows DPAPI (`CurrentUser`) in `settings.json`, with automatic in-place migration from `v1.0.0` plaintext files.
-          - **Verifiable Supply Chain & Artifacts**: Committed `packages.lock.json` (built with `--locked-mode`), published `SHA256SUMS.txt`, added Authenticode signing support to `scripts/publish-release.ps1`, and attached GitHub SLSA Build Provenance Attestations.
+          ### ✨ What's New in __TAG__
+          - **📸 Code-Mode Direct Screen Capture (Vision):** In **Code** mode (`NumPad 6`), pressing **`NumPad 5`** automatically captures a RAM-only screenshot of the monitor under your mouse cursor (with CheetingBar's stealth overlay excluded via `WDA_EXCLUDEFROMCAPTURE`) and sends it directly to any `[Vision]`-capable **Groq** or **OpenRouter** model — reading problem statements, code, and compiler/test errors straight off the screen and streaming the solution (optionally combined with live spoken context).
+          - **📜 Top-Down Manual Teleprompter Scrolling:** Long streaming answers no longer auto-scroll to the bottom. Each new answer starts at the top and stays in place while tokens stream in below, letting you read from the first line and scroll down at your own pace with **`NumPad 2`** / **`NumPad 8`**.
+          - **🎙 Interactive Voice Exam Prep Interview & Whisper Custom Terms:** Dictate your exam/lab context by voice in a capture-excluded interview window (`VoicePrepWindow`), automatically generating structured prep notes and DPAPI-encrypted custom Whisper vocabulary (`SttCustomTerms`) with **`whisper-large-v3`** as the default STT model.
+          - **🎛 Cleaner OpenRouter UI & Smooth Scrolling:** Unified OpenRouter and Groq model picker layout with `[Vision]` badges, defensive JSON recovery for reasoning models, and smooth mouse-wheel scrolling across Settings and Prep drawers.
 
           ### 📥 Download & Verify
           - **Standalone executable:** `CheetingBar.App.exe`
@@ -133,9 +134,9 @@ jobs:
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $exe $zip $sums --clobber
-            gh release edit $tag --title "CheetingBar $tag — Security Hardening & Release Integrity" --notes-file $notesFile
+            gh release edit $tag --title "CheetingBar $tag — Code-Mode Vision Screenshots, Voice Prep & Manual Scroll" --notes-file $notesFile
           } else {
             gh release create $tag $exe $zip $sums `
-              --title "CheetingBar $tag — Security Hardening & Release Integrity" `
+              --title "CheetingBar $tag — Code-Mode Vision Screenshots, Voice Prep & Manual Scroll" `
               --notes-file $notesFile
           }

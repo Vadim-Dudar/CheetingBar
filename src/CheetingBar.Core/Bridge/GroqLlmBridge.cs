@@ -122,7 +122,14 @@ public sealed class GroqLlmBridge : IGroqLlmBridge
         return Task.CompletedTask;
     }
 
-    public async Task<string> SendAskAsync(string prompt, bool isNewSession, CancellationToken ct = default)
+    public Task<string> SendAskAsync(string prompt, bool isNewSession, CancellationToken ct = default) =>
+        SendAskAsync(prompt, isNewSession, image: null, ct);
+
+    public async Task<string> SendAskAsync(
+        string prompt,
+        bool isNewSession,
+        CapturedScreenImage? image,
+        CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -188,6 +195,7 @@ public sealed class GroqLlmBridge : IGroqLlmBridge
                     model,
                     reasoningEffort,
                     snapshotMessages,
+                    image,
                     sw,
                     linkedCts.Token)
                 .ConfigureAwait(false);
@@ -218,6 +226,11 @@ public sealed class GroqLlmBridge : IGroqLlmBridge
             return requestId;
         }
         catch (OperationCanceledException)
+        {
+            PublishIdleStatus();
+            throw;
+        }
+        catch (VisionNotSupportedException)
         {
             PublishIdleStatus();
             throw;
@@ -300,12 +313,28 @@ public sealed class GroqLlmBridge : IGroqLlmBridge
                m.Contains("qwq", StringComparison.OrdinalIgnoreCase);
     }
 
+    public static bool IsKnownVisionModel(string modelId)
+    {
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            return false;
+        }
+
+        var m = modelId.Trim();
+        return m.Contains("llama-4-scout", StringComparison.OrdinalIgnoreCase) ||
+               m.Contains("llama-4-maverick", StringComparison.OrdinalIgnoreCase) ||
+               m.Contains("qwen3.8", StringComparison.OrdinalIgnoreCase) ||
+               m.Contains("vision", StringComparison.OrdinalIgnoreCase) ||
+               m.Contains("-vl", StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task<string> StreamWithReasoningFallbackAsync(
         string requestId,
         string apiKey,
         string model,
         ReasoningEffortLevel reasoningEffort,
         List<ChatMessage> messages,
+        CapturedScreenImage? image,
         Stopwatch sw,
         CancellationToken ct)
     {
@@ -320,6 +349,7 @@ public sealed class GroqLlmBridge : IGroqLlmBridge
                 reasoningEffort,
                 shouldSendReasoning,
                 messages,
+                image,
                 ct)
             .ConfigureAwait(false);
 
@@ -329,6 +359,13 @@ public sealed class GroqLlmBridge : IGroqLlmBridge
         }
 
         string firstErrorBody = await firstResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+
+        if (image is not null && OpenRouterLlmBridge.IsImageUnsupportedError(firstResponse.StatusCode, firstErrorBody))
+        {
+            throw new VisionNotSupportedException(
+                model,
+                $"Модель «{model}» не підтримує зображення/скріншоти. Обери модель із позначкою [Vision] у ⚙ Налаштуваннях або вимкни захоплення екрана в режимі «Код».");
+        }
 
         if (shouldSendReasoning && firstResponse.StatusCode == HttpStatusCode.BadRequest)
         {
@@ -341,6 +378,7 @@ public sealed class GroqLlmBridge : IGroqLlmBridge
                     ReasoningEffortLevel.Auto,
                     includeReasoning: false,
                     messages,
+                    image,
                     ct)
                 .ConfigureAwait(false);
 
@@ -350,6 +388,13 @@ public sealed class GroqLlmBridge : IGroqLlmBridge
             }
 
             string fallbackErrorBody = await fallbackResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (image is not null && OpenRouterLlmBridge.IsImageUnsupportedError(fallbackResponse.StatusCode, fallbackErrorBody))
+            {
+                throw new VisionNotSupportedException(
+                    model,
+                    $"Модель «{model}» не підтримує зображення/скріншоти. Обери модель із позначкою [Vision] у ⚙ Налаштуваннях або вимкни захоплення екрана в режимі «Код».");
+            }
+
             throw CreateFriendlyException(fallbackResponse.StatusCode, fallbackErrorBody, model);
         }
 
@@ -362,9 +407,10 @@ public sealed class GroqLlmBridge : IGroqLlmBridge
         ReasoningEffortLevel reasoningEffort,
         bool includeReasoning,
         List<ChatMessage> messages,
+        CapturedScreenImage? image,
         CancellationToken ct)
     {
-        string jsonPayload = BuildRequestJson(model, reasoningEffort, includeReasoning, messages);
+        string jsonPayload = BuildRequestJson(model, reasoningEffort, includeReasoning, messages, image);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, ChatCompletionsEndpoint)
         {
@@ -381,19 +427,61 @@ public sealed class GroqLlmBridge : IGroqLlmBridge
         string model,
         ReasoningEffortLevel reasoningEffort,
         bool includeReasoning,
-        IReadOnlyList<ChatMessage> messages)
+        IReadOnlyList<ChatMessage> messages,
+        CapturedScreenImage? image = null)
     {
+        var serializedMessages = new object[messages.Count];
+        for (int i = 0; i < messages.Count; i++)
+        {
+            var m = messages[i];
+            bool attachImage = image is not null &&
+                               image.JpegBytes.Length > 0 &&
+                               i == messages.Count - 1 &&
+                               string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase);
+
+            if (attachImage)
+            {
+                string mime = string.IsNullOrWhiteSpace(image!.MimeType) ? "image/jpeg" : image.MimeType.Trim();
+                string dataUri = $"data:{mime};base64,{Convert.ToBase64String(image.JpegBytes)}";
+
+                serializedMessages[i] = new Dictionary<string, object?>
+                {
+                    ["role"] = m.Role,
+                    ["content"] = new object[]
+                    {
+                        new Dictionary<string, string>
+                        {
+                            ["type"] = "text",
+                            ["text"] = m.Content
+                        },
+                        new Dictionary<string, object>
+                        {
+                            ["type"] = "image_url",
+                            ["image_url"] = new Dictionary<string, string>
+                            {
+                                ["url"] = dataUri
+                            }
+                        }
+                    }
+                };
+            }
+            else
+            {
+                serializedMessages[i] = new Dictionary<string, string>
+                {
+                    ["role"] = m.Role,
+                    ["content"] = m.Content
+                };
+            }
+        }
+
         var payload = new Dictionary<string, object?>
         {
             ["model"] = model,
             ["stream"] = true,
             ["temperature"] = 0.35,
             ["max_completion_tokens"] = 1024,
-            ["messages"] = messages.Select(m => new Dictionary<string, string>
-            {
-                ["role"] = m.Role,
-                ["content"] = m.Content
-            }).ToArray()
+            ["messages"] = serializedMessages
         };
 
         if (includeReasoning && reasoningEffort != ReasoningEffortLevel.Auto)

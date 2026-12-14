@@ -114,7 +114,14 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
         return Task.CompletedTask;
     }
 
-    public async Task<string> SendAskAsync(string prompt, bool isNewSession, CancellationToken ct = default)
+    public Task<string> SendAskAsync(string prompt, bool isNewSession, CancellationToken ct = default)
+        => SendAskAsync(prompt, isNewSession, image: null, ct);
+
+    public async Task<string> SendAskAsync(
+        string prompt,
+        bool isNewSession,
+        CapturedScreenImage? image,
+        CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -180,6 +187,7 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
                     model,
                     reasoningEffort,
                     snapshotMessages,
+                    image,
                     sw,
                     linkedCts.Token)
                 .ConfigureAwait(false);
@@ -210,6 +218,11 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
             return requestId;
         }
         catch (OperationCanceledException)
+        {
+            PublishIdleStatus();
+            throw;
+        }
+        catch (VisionNotSupportedException)
         {
             PublishIdleStatus();
             throw;
@@ -278,12 +291,39 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
         await Task.CompletedTask;
     }
 
+    internal static bool IsImageUnsupportedError(HttpStatusCode statusCode, string? body)
+    {
+        if (statusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return false;
+        }
+
+        if (body.Contains("image_url", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("input_image", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("image", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("vision", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("multimodal", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("content must be a string", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return body.Contains("unsupported", StringComparison.OrdinalIgnoreCase) &&
+               !body.Contains("reasoning", StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task<string> StreamWithReasoningFallbackAsync(
         string requestId,
         string apiKey,
         string model,
         ReasoningEffortLevel reasoningEffort,
         List<ChatMessage> messages,
+        CapturedScreenImage? image,
         Stopwatch sw,
         CancellationToken ct)
     {
@@ -291,7 +331,7 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
             reasoningEffort != ReasoningEffortLevel.Auto &&
             !_modelsRejectingReasoning.ContainsKey(model);
 
-        using var firstResponse = await SendChatRequestAsync(apiKey, model, reasoningEffort, includeReasoning, messages, ct)
+        using var firstResponse = await SendChatRequestAsync(apiKey, model, reasoningEffort, includeReasoning, messages, image, ct)
             .ConfigureAwait(false);
 
         if (firstResponse.IsSuccessStatusCode)
@@ -300,6 +340,13 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
         }
 
         string firstErrorBody = await firstResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+
+        if (image is not null && IsImageUnsupportedError(firstResponse.StatusCode, firstErrorBody))
+        {
+            throw new VisionNotSupportedException(
+                model,
+                $"Модель «{model}» не підтримує зображення/скріншоти. Обери модель із позначкою [Vision] у ⚙ Налаштуваннях або вимкни захоплення екрана в режимі «Код».");
+        }
 
         // If the selected model or upstream provider rejects the reasoning parameter with 400,
         // cache that fact and seamlessly retry once without the reasoning block.
@@ -313,6 +360,7 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
                     ReasoningEffortLevel.Auto,
                     includeReasoning: false,
                     messages,
+                    image,
                     ct)
                 .ConfigureAwait(false);
 
@@ -322,6 +370,13 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
             }
 
             string fallbackErrorBody = await fallbackResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (image is not null && IsImageUnsupportedError(fallbackResponse.StatusCode, fallbackErrorBody))
+            {
+                throw new VisionNotSupportedException(
+                    model,
+                    $"Модель «{model}» не підтримує зображення/скріншоти. Обери модель із позначкою [Vision] у ⚙ Налаштуваннях або вимкни захоплення екрана в режимі «Код».");
+            }
+
             throw CreateFriendlyException(fallbackResponse.StatusCode, fallbackErrorBody, model);
         }
 
@@ -334,9 +389,10 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
         ReasoningEffortLevel reasoningEffort,
         bool includeReasoning,
         List<ChatMessage> messages,
+        CapturedScreenImage? image,
         CancellationToken ct)
     {
-        string jsonPayload = BuildRequestJson(model, reasoningEffort, includeReasoning, messages);
+        string jsonPayload = BuildRequestJson(model, reasoningEffort, includeReasoning, messages, image);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, ChatCompletionsEndpoint)
         {
@@ -353,17 +409,59 @@ public sealed class OpenRouterLlmBridge : IOpenRouterBridge
         string model,
         ReasoningEffortLevel reasoningEffort,
         bool includeReasoning,
-        IReadOnlyList<ChatMessage> messages)
+        IReadOnlyList<ChatMessage> messages,
+        CapturedScreenImage? image = null)
     {
+        var serializedMessages = new object[messages.Count];
+        for (int i = 0; i < messages.Count; i++)
+        {
+            var m = messages[i];
+            bool attachImage = image is not null &&
+                               image.JpegBytes.Length > 0 &&
+                               i == messages.Count - 1 &&
+                               string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase);
+
+            if (attachImage)
+            {
+                string mime = string.IsNullOrWhiteSpace(image!.MimeType) ? "image/jpeg" : image.MimeType.Trim();
+                string dataUri = $"data:{mime};base64,{Convert.ToBase64String(image.JpegBytes)}";
+
+                serializedMessages[i] = new Dictionary<string, object?>
+                {
+                    ["role"] = m.Role,
+                    ["content"] = new object[]
+                    {
+                        new Dictionary<string, string>
+                        {
+                            ["type"] = "text",
+                            ["text"] = m.Content
+                        },
+                        new Dictionary<string, object>
+                        {
+                            ["type"] = "image_url",
+                            ["image_url"] = new Dictionary<string, string>
+                            {
+                                ["url"] = dataUri
+                            }
+                        }
+                    }
+                };
+            }
+            else
+            {
+                serializedMessages[i] = new Dictionary<string, string>
+                {
+                    ["role"] = m.Role,
+                    ["content"] = m.Content
+                };
+            }
+        }
+
         var payload = new Dictionary<string, object?>
         {
             ["model"] = model,
             ["stream"] = true,
-            ["messages"] = messages.Select(m => new Dictionary<string, string>
-            {
-                ["role"] = m.Role,
-                ["content"] = m.Content
-            }).ToArray(),
+            ["messages"] = serializedMessages,
             ["provider"] = new Dictionary<string, object>
             {
                 ["sort"] = "latency",
